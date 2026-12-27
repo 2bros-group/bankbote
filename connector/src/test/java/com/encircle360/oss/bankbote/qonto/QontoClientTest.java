@@ -347,6 +347,38 @@ class QontoClientTest {
   }
 
   @Test
+  void aCountThatReachesTheLimitIsHalvedBecauseQontoMayStopCountingAtTenThousand()
+      throws Exception {
+    Row late = row(TO.minusSeconds(30).toString());
+    for (String answer : List.of(page(100, 10_000, 100), page(100, 9_901, 100))) {
+      int before = searches().size();
+      qonto.answerOnce(Response.json(200, answer));
+
+      QontoRows rows = client.settled(ACCOUNT, TO.minusSeconds(120), TO);
+
+      assertThat(ids(rows.rows())).containsExactly(late.id());
+      assertThat(rows.pieces()).isEqualTo(2);
+      assertThat(searches()).hasSize(before + 3);
+    }
+    assertFails(
+        () -> {
+          qonto.answerOnce(Response.json(200, page(100, 10_000, 100)));
+          client.settled(ACCOUNT, TO.minusSeconds(60), TO);
+        },
+        Kind.RESULT_TOO_LARGE,
+        "Qonto for organization company-a holds more than the 10000 transactions it lists, even in"
+            + " the shortest range Bankbote asks for");
+    assertFails(
+        () -> {
+          qonto.answerOnce(Response.json(200, page(100, 10_000, 100)));
+          client.unsettled(ACCOUNT, FROM, TO);
+        },
+        Kind.RESULT_TOO_LARGE,
+        "Qonto for organization company-a holds more than the 10000 transactions it lists, even in"
+            + " the shortest range Bankbote asks for");
+  }
+
+  @Test
   void anotherFailureOfAPieceIsNotAnsweredByHalvingIt() {
     qonto.unavailable(true);
 
