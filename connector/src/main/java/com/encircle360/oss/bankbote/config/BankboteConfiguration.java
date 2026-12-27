@@ -205,7 +205,8 @@ public class BankboteConfiguration {
                   accounts.stream()
                       .filter(account -> organization.name().equals(account.qonto()))
                       .map(account -> Iban.parse(account.iban()))
-                      .collect(Collectors.toSet()))));
+                      .collect(Collectors.toSet()),
+                  QontoSource.BalanceCheck.parse(qonto.balanceCheck()).orElseThrow())));
     }
     return sources;
   }

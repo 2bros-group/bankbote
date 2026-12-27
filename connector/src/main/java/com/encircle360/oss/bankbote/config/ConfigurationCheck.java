@@ -14,6 +14,7 @@ import com.encircle360.oss.bankbote.delivery.StatementMode;
 import com.encircle360.oss.bankbote.paypal.PayPalClient;
 import com.encircle360.oss.bankbote.paypal.PayPalSource;
 import com.encircle360.oss.bankbote.qonto.QontoClient;
+import com.encircle360.oss.bankbote.qonto.QontoSource;
 import com.encircle360.oss.bankbote.secret.Secret;
 import com.encircle360.oss.bankbote.secret.SecretFileException;
 import com.encircle360.oss.bankbote.tls.TlsConfigurationException;
@@ -231,6 +232,10 @@ public final class ConfigurationCheck {
     positive(prefix + ".request-timeout", qonto.requestTimeout(), problems);
     if (qonto.rateLimitWait() == null || qonto.rateLimitWait().isNegative()) {
       problems.add(prefix + ".rate-limit-wait must not be negative");
+    }
+    if (QontoSource.BalanceCheck.parse(qonto.balanceCheck()).isEmpty()) {
+      problems.add(
+          prefix + ".balance-check is none of enforce, report and off: " + qonto.balanceCheck());
     }
   }
 

@@ -265,6 +265,8 @@ public record BankboteProperties(
    * @param connectTimeout the limit for a connection
    * @param requestTimeout the limit for one answer
    * @param rateLimitWait the longest time one call waits in total for HTTP 429 and 503
+   * @param balanceCheck {@code enforce}, {@code report} or {@code off}; a text, so that {@link
+   *     ConfigurationCheck} can name a wrong value
    */
   public record Qonto(
       @DefaultValue("https://thirdparty.qonto.com") URI url,
@@ -272,7 +274,8 @@ public record BankboteProperties(
       List<Organization> organizations,
       @DefaultValue("10s") Duration connectTimeout,
       @DefaultValue("60s") Duration requestTimeout,
-      @DefaultValue("60s") Duration rateLimitWait) {
+      @DefaultValue("60s") Duration rateLimitWait,
+      @DefaultValue("enforce") String balanceCheck) {
 
     public Qonto {
       organizations = organizations == null ? List.of() : List.copyOf(organizations);

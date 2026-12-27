@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -35,16 +36,45 @@ import tools.jackson.databind.JsonNode;
  * out, and so is a closed one that the configuration does not give to the organization. Every
  * account is read on its own: the completed transactions settled since the start of the first day
  * of the window, and the pending, declined and reversed ones updated since then, which are only
- * counted and never fail the account. Every completed transaction identifies itself by Qonto's
- * {@code id}, the UTC day of its {@code created_at} and the part {@code m}, so neither complete
- * days nor a stable order are needed. The id of an account and of a row at the source is its
- * position in the reading, never Qonto's id, since it reaches logs.
+ * counted and never fail the account. The balances Qonto gives along the completed transactions of
+ * the window are compared as a chain ({@link QontoBalanceChain}), unless the check is off or a
+ * completed transaction of the window cannot be read. Every completed transaction identifies itself
+ * by Qonto's {@code id}, the UTC day of its {@code created_at} and the part {@code m}, so neither
+ * complete days nor a stable order are needed. The id of an account and of a row at the source is
+ * its position in the reading, never Qonto's id, since it reaches logs.
  */
 public final class QontoSource implements TransactionSource {
 
   private static final String UNKNOWN_STATUS = "status is none of pending, declined and reversed";
 
+  /** How the check of the balance counts. */
+  public enum BalanceCheck {
+    /** A balance that differs makes the run unsuccessful. */
+    ENFORCE("enforce"),
+    /** A balance that differs is only reported. */
+    REPORT("report"),
+    /** The balance is not checked. */
+    OFF("off");
+
+    private final String value;
+
+    BalanceCheck(String value) {
+      this.value = value;
+    }
+
+    /** The value of {@code bankbote.qonto.balance-check}. */
+    public String value() {
+      return value;
+    }
+
+    /** The setting of a value, empty for anything else. */
+    public static Optional<BalanceCheck> parse(String value) {
+      return Stream.of(values()).filter(check -> check.value.equals(value)).findFirst();
+    }
+  }
+
   private final QontoClient client;
+  private final BalanceCheck check;
   private final ZoneId zone;
   private final Clock clock;
   private final Set<AccountKey> accounts;
@@ -58,9 +88,12 @@ public final class QontoSource implements TransactionSource {
    * @param zone the time zone of {@code bankbote.time-zone}, which decides the booking date
    * @param clock the clock that says when now is
    * @param accounts the accounts the configuration gives to this organization
+   * @param check how the check of the balance counts
    */
-  public QontoSource(QontoClient client, ZoneId zone, Clock clock, Set<Iban> accounts) {
+  public QontoSource(
+      QontoClient client, ZoneId zone, Clock clock, Set<Iban> accounts, BalanceCheck check) {
     this.accounts = Set.copyOf(accounts);
+    this.check = check;
     this.client = client;
     this.zone = zone;
     this.clock = clock;
@@ -140,7 +173,7 @@ public final class QontoSource implements TransactionSource {
     List<SourceTransaction> transactions = new ArrayList<>();
     List<Unreadable> unreadable = new ArrayList<>();
     if (!start.isBefore(now)) {
-      return new SourceEntries(transactions, unreadable, details(0, 0, 0));
+      return new SourceEntries(transactions, unreadable, details(0, 0, 0, Balance.NOT_CHECKED));
     }
     QontoRows settled;
     List<JsonNode> unsettled;
@@ -151,14 +184,21 @@ public final class QontoSource implements TransactionSource {
       throw new SourceException(e.getMessage());
     }
     int position = 0;
+    List<QontoTransaction> completed = new ArrayList<>();
     for (JsonNode row : settled.rows()) {
       String id = Integer.toString(++position);
       try {
-        transactions.add(booked(id, QontoValues.transaction(row, held.id(), held.currency())));
+        QontoTransaction transaction = QontoValues.transaction(row, held.id(), held.currency());
+        completed.add(transaction);
+        transactions.add(booked(id, transaction));
       } catch (IllegalArgumentException e) {
         unreadable.add(new Unreadable(id, e.getMessage()));
       }
     }
+    Balance balance =
+        check == BalanceCheck.OFF || !unreadable.isEmpty()
+            ? Balance.NOT_CHECKED
+            : QontoBalanceChain.check(completed);
     int denied = 0;
     int reversed = 0;
     for (JsonNode row : unsettled) {
@@ -171,15 +211,16 @@ public final class QontoSource implements TransactionSource {
       }
     }
     return new SourceEntries(
-        transactions, unreadable, details(denied, reversed, settled.outside()));
+        transactions, unreadable, details(denied, reversed, settled.outside(), balance));
   }
 
   /**
-   * Qonto's balance is not compared with the transactions. The reversed transactions are counted as
-   * releases: records that take a pending amount back and are never delivered.
+   * The reversed transactions are counted as releases: records that take a pending amount back and
+   * are never delivered.
    */
-  private static SourceDetails details(int denied, int reversed, int outside) {
-    return new SourceDetails(denied, 0, reversed, 0, outside, Balance.NOT_CHECKED, false);
+  private SourceDetails details(int denied, int reversed, int outside, Balance balance) {
+    return new SourceDetails(
+        denied, 0, reversed, 0, outside, balance, check == BalanceCheck.ENFORCE);
   }
 
   /** The accounts of the run that are not read, in counts. */

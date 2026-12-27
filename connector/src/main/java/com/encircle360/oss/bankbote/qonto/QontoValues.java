@@ -161,7 +161,22 @@ final class QontoValues {
         clean(text(row, "note")),
         humanId.length() > REFERENCE_LENGTH ? "" : humanId,
         counterpartyIban(row),
+        settledBalance(row, currency),
         original(row, currency));
+  }
+
+  /**
+   * The balance of the account after the transaction from {@code settled_balance_cents}, a whole
+   * number that may be negative, never from the floating point {@code settled_balance}. Null when
+   * the field is missing or anything else: the balance check then leaves the account unchecked, and
+   * the row is delivered all the same.
+   */
+  private static BigDecimal settledBalance(JsonNode row, String currency) {
+    JsonNode cents = row.get("settled_balance_cents");
+    if (cents == null || !cents.isIntegralNumber() || !cents.canConvertToLong()) {
+      return null;
+    }
+    return BigDecimal.valueOf(cents.longValue(), fractionDigits(currency));
   }
 
   /**
