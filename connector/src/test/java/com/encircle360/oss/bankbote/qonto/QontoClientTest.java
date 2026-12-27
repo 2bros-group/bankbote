@@ -152,7 +152,7 @@ class QontoClientTest {
   void sendsLoginAndSecretKeyAsTheyAreWithoutASchemeAndNamesItself() throws Exception {
     List<QontoAccount> accounts = client.accounts();
 
-    assertThat(accounts).containsExactly(new QontoAccount(ACCOUNT, A1, "EUR", false));
+    assertThat(accounts).containsExactly(new QontoAccount(ACCOUNT, A1, "EUR", false, false));
     Request request = qonto.server().requests().getFirst();
     assertThat(request.method()).isEqualTo("GET");
     assertThat(request.uri().toString()).isEqualTo("/v2/organization");

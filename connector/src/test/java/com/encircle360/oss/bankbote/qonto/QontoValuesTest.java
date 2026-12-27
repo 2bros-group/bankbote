@@ -91,13 +91,13 @@ class QontoValuesTest {
                     + ACCOUNT
                     + "\",\"iban\":\"DE17123456780000000001\",\"currency\":\"EUR\","
                     + "\"is_external_account\":false},{\"iban\":null,\"currency\":7,"
-                    + "\"is_external_account\":true},{}]}}"));
+                    + "\"is_external_account\":true,\"status\":\"closed\"},{\"status\":\"Closed\"}]}}"));
 
     assertThat(accounts)
         .containsExactly(
-            new QontoAccount(ACCOUNT, "DE17123456780000000001", "EUR", false),
-            new QontoAccount("", "", "", true),
-            new QontoAccount("", "", "", false));
+            new QontoAccount(ACCOUNT, "DE17123456780000000001", "EUR", false, false),
+            new QontoAccount("", "", "", true, true),
+            new QontoAccount("", "", "", false, false));
     assertThat(accounts.getFirst()).hasToString("QontoAccount[]");
   }
 
@@ -127,7 +127,8 @@ class QontoValuesTest {
                 "Example invoice 7",
                 "Example note",
                 "example-gmbh-1234-7468",
-                "DE60123456780000000003"));
+                "DE60123456780000000003",
+                ""));
     assertThat(credit.amount()).isEqualTo(new BigDecimal("1234.56"));
     assertThat(debit).hasToString("QontoTransaction[]");
   }
@@ -230,6 +231,43 @@ class QontoValuesTest {
     assertThat(
             QontoValues.purpose(read("{\"reference\":null,\"note\":null,\"operation_type\":null}")))
         .isEmpty();
+  }
+
+  @Test
+  void aPaymentInAnotherCurrencyThanTheAccountCarriesItsOriginalAmountAsALineOfThePurpose() {
+    QontoTransaction card =
+        read(
+            "{\"operation_type\":\"card\",\"reference\":null,\"note\":null,"
+                + "\"local_currency\":\"USD\",\"local_amount\":0.1,\"local_amount_cents\":1234}");
+
+    assertThat(card.original()).isEqualTo("12.34 USD");
+    assertThat(QontoValues.purpose(card)).isEqualTo("card\nOriginal amount: 12.34 USD");
+    assertThat(read("{\"local_currency\":\"JPY\",\"local_amount_cents\":500}").original())
+        .isEqualTo("500 JPY");
+    assertThat(read("{\"local_currency\":\"USD\",\"local_amount_cents\":0}").original())
+        .isEqualTo("0.00 USD");
+  }
+
+  @Test
+  void anOriginalAmountThatIsMissingOrCannotBeReadStrictlyIsLeftOutAndNeverRefusesTheRow() {
+    assertThat(read("{\"local_currency\":\"EUR\",\"local_amount_cents\":43}").original()).isEmpty();
+    for (String changed :
+        new String[] {
+          "{\"local_currency\":\"USD\"}",
+          "{\"local_currency\":\"USD\",\"local_amount_cents\":null}",
+          "{\"local_currency\":\"USD\",\"local_amount_cents\":12.5}",
+          "{\"local_currency\":\"USD\",\"local_amount_cents\":\"1234\"}",
+          "{\"local_currency\":\"USD\",\"local_amount_cents\":-1}",
+          "{\"local_currency\":\"USD\",\"local_amount_cents\":99999999999999999999}",
+          "{\"local_currency\":null,\"local_amount_cents\":1234}",
+          "{\"local_currency\":\"usd\",\"local_amount_cents\":1234}",
+          "{\"local_currency\":\"US dollars\",\"local_amount_cents\":1234}"
+        }) {
+      QontoTransaction transaction = read(changed);
+      assertThat(transaction.original()).isEmpty();
+      assertThat(QontoValues.purpose(transaction))
+          .isEqualTo("Example invoice 7\nExample note\ntransfer");
+    }
   }
 
   @Test

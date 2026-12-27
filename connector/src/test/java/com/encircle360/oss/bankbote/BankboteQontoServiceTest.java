@@ -374,18 +374,19 @@ class BankboteQontoServiceTest {
 
   @Test
   @Order(6)
-  void aReversedTransactionFailsItsAccountUntilAPersonHasLookedAtIt(CapturedOutput output)
+  void aReversedTransactionIsOnlyCountedAndLeavesItsAccountSuccessful(CapturedOutput output)
       throws Exception {
-    Row reversed = qontoB.transaction(ACCOUNT_B, T5 + "x", at(4), 900, "debit");
-    reversed.field("id", "df346899-3595-421a-8b26-00000000000a").status("reversed", at(0));
+    qontoB
+        .transaction(ACCOUNT_B, "df346899-3595-421a-8b26-00000000000a", at(4), 900, "debit")
+        .status("reversed", at(0));
 
     RunReport report = run();
 
-    assertThat(account(report, "DE87…0002").failed()).isEqualTo(1);
-    assertThat(account(report, "DE87…0002").error()).isNotNull();
-    assertThat(account(report, "DE17…0001").error()).isNull();
+    assertThat(account(report, "DE87…0002").error()).isNull();
+    assertThat(account(report, "DE87…0002").failed()).isZero();
+    assertThat(account(report, "DE87…0002").details().releases()).isEqualTo(1);
+    assertThat(report.successful()).isTrue();
     assertThat(erpB.transactions()).hasSize(2);
-    assertThat(output.getAll()).contains("is reversed: Qonto took it back after completing it");
     assertNothingOfQonto(output.getAll());
   }
 }

@@ -17,7 +17,6 @@ import com.encircle360.oss.bankbote.source.StructuredData;
 import com.encircle360.oss.bankbote.testing.FakeHttpServer.Request;
 import com.encircle360.oss.bankbote.testing.FakeHttpServer.Response;
 import com.encircle360.oss.bankbote.testing.FakeQonto;
-import com.encircle360.oss.bankbote.testing.FakeQonto.Row;
 import com.encircle360.oss.bankbote.tls.TlsContexts;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -132,6 +131,24 @@ class QontoSourceTest {
     qonto.transaction(ACCOUNT_1, T1, "2026-11-20T10:00:00Z", 1000, "credit");
 
     assertThat(booked(read())).hasSize(1);
+  }
+
+  @Test
+  void aClosedAccountThatTheConfigurationDoesNotGiveTheOrganizationIsLeftOutAndCounted()
+      throws Exception {
+    qonto.account(ACCOUNT_1, A1).field("status", "closed");
+    qonto.account(ACCOUNT_2, A2).field("status", "closed");
+    qonto.account(ACCOUNT_3, "DEXXXXXXXXXXXXXXXXXXXX").field("status", "closed");
+    qonto.transaction(ACCOUNT_2, T1, "2026-11-20T10:00:00Z", 1000, "credit");
+
+    List<SourceAccount> accounts = source.accounts();
+
+    assertThat(accounts).containsExactly(new SourceAccount("1", A1, "EUR"));
+    assertThat(source.notes())
+        .containsExactly("2 closed account(s) that bankbote.accounts does not name are not read");
+    qonto.account("9b2f5a8e-58a0-4d4c-9d7b-3c0f1f1e7a11", A2).without("status");
+    qonto.account("0c9a3d57-0f5e-4f3b-8a53-6f1d2b9c4e22", A2).field("status", "frozen");
+    assertThat(source.accounts()).hasSize(3);
   }
 
   @Test
@@ -316,27 +333,28 @@ class QontoSourceTest {
   }
 
   /**
-   * Assumption: Qonto's documentation says a reversed transaction "has been reversed after being
-   * completed" and has no {@code settled_at}, and does not say whether the reversal is a
-   * transaction of its own. Until a real account shows it, a reversed transaction is never
-   * delivered and fails the account, so that a person looks at what was delivered before.
+   * Qonto documents {@code reversed} as "reversed after being completed" and no {@code settled_at}
+   * for it. It is only counted, like a declined one, and never fails the account, whatever else the
+   * row carries.
    */
   @Test
-  void assumesNothingAboutAReversedTransactionAndReportsItAsUnreadable() throws Exception {
+  void aReversedTransactionIsOnlyCountedAndNeverFailsTheAccount() throws Exception {
     qonto.account(ACCOUNT_1, A1);
-    Row row = qonto.transaction(ACCOUNT_1, T1, "2026-11-20T10:00:00Z", 100, "credit");
-    assertThat(booked(read())).hasSize(1);
+    qonto
+        .transaction(ACCOUNT_1, T1, "2026-11-20T10:00:00Z", 100, "debit")
+        .status("reversed", "2026-11-26T10:00:00Z");
+    qonto
+        .transaction(ACCOUNT_1, T2, "2026-11-21T10:00:00Z", 200, "debit")
+        .status("reversed", "2026-11-26T11:00:00Z")
+        .field("created_at", null)
+        .field("amount_cents", "x");
 
-    row.status("reversed", "2026-11-26T10:00:00Z");
     SourceEntries entries = read();
 
     assertThat(entries.transactions()).isEmpty();
-    assertThat(entries.unreadable())
-        .containsExactly(
-            new Unreadable(
-                "1",
-                "is reversed: Qonto took it back after completing it, so what was delivered of it"
-                    + " before must be checked by hand"));
+    assertThat(entries.unreadable()).isEmpty();
+    assertThat(entries.details())
+        .isEqualTo(new SourceDetails(0, 0, 2, 0, 0, SourceDetails.Balance.NOT_CHECKED, false));
   }
 
   @Test
