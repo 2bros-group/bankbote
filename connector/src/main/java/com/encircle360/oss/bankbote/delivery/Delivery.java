@@ -51,8 +51,10 @@ import org.slf4j.LoggerFactory;
  * account to its one target and leaves every other account alone.
  *
  * <p>Sources are independent: one that cannot be read fails only the routed accounts it may hold
- * ({@link TransactionSource#mayHold}), and the run delivers the others. An account that two sources
- * hold is delivered by neither. When no source can be read, no target is asked.
+ * ({@link TransactionSource#mayHold}), and the run delivers the others. An account that a source
+ * lists but may not hold is never delivered from that source and is reported as unmapped there. An
+ * account that two sources hold is delivered by neither. When no source can be read, no target is
+ * asked.
  *
  * <p>Targets run side by side, each in its own virtual thread with its own client, so a target that
  * is down, slow or refuses its key delays and fails only its own accounts. Within a target the
@@ -292,7 +294,8 @@ public final class Delivery {
     List<UnmappedAccount> unmapped = new ArrayList<>();
     for (Source source : read) {
       byKey.forEach((key, held) -> {
-        if (routes.stream().noneMatch(route -> route.account().equals(key))) {
+        boolean routed = routes.stream().anyMatch(route -> route.account().equals(key));
+        if (!routed || !source.source().mayHold(key)) {
           held.stream()
               .filter(entry -> entry.source().equals(source))
               .forEach(entry ->
@@ -611,7 +614,10 @@ public final class Delivery {
                 + names(missing)
                 + " could not be read in this run");
       }
-      List<Held> matches = sourceAccounts.getOrDefault(key, List.of());
+      List<Held> matches =
+          sourceAccounts.getOrDefault(key, List.of()).stream()
+              .filter(held -> held.source().source().mayHold(key))
+              .toList();
       List<String> holders = matches.stream().map(held -> held.source().name()).distinct().toList();
       if (holders.size() > 1) {
         return tally.error(
@@ -623,8 +629,18 @@ public final class Delivery {
       String noun = key.kind().noun();
       boolean single = sources.size() == 1;
       if (matches.isEmpty()) {
-        return tally.error(
-            (single ? "the source has no" : "no source has an") + " account with this " + noun);
+        List<String> able =
+            sources.stream()
+                .filter(source -> source.source().mayHold(key))
+                .map(Source::name)
+                .toList();
+        String who =
+            single
+                ? "the source has no"
+                : able.size() == 1
+                    ? "the source " + able.getFirst() + " has no"
+                    : "no source has an";
+        return tally.error(who + " account with this " + noun);
       }
       if (matches.size() > 1) {
         return tally.error(

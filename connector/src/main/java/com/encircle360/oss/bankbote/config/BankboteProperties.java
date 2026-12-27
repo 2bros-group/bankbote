@@ -188,22 +188,34 @@ public record BankboteProperties(
   }
 
   /**
-   * An account and the one target it goes to: an account with IBAN at Hibiscus Server or at Qonto,
-   * or one currency of a PayPal business account.
+   * An account and the one target it goes to: an account with IBAN at Hibiscus Server, an account
+   * with IBAN at the Qonto organization it names, or one currency of a PayPal business account.
    *
    * @param iban the IBAN of the account, or null for a PayPal account
    * @param paypal the merchant id of the PayPal business account, or null
    * @param currency the currency of the PayPal account, ISO 4217
    * @param target the name of the target
+   * @param qonto the name of the Qonto organization that holds the account with this IBAN, or null
+   *     for an account at Hibiscus Server or at PayPal
    */
-  public record Account(String iban, String paypal, String currency, String target) {
+  public record Account(String iban, String paypal, String currency, String target, String qonto) {
 
     @ConstructorBinding
     public Account {}
 
-    /** An account with IBAN. */
+    /** An account at Hibiscus Server or one currency of a PayPal business account. */
+    public Account(String iban, String paypal, String currency, String target) {
+      this(iban, paypal, currency, target, null);
+    }
+
+    /** An account with IBAN at Hibiscus Server. */
     public Account(String iban, String target) {
-      this(iban, null, null, target);
+      this(iban, null, null, target, null);
+    }
+
+    /** An account with IBAN at a Qonto organization. */
+    public static Account atQonto(String iban, String organization, String target) {
+      return new Account(iban, null, null, target, organization);
     }
   }
 

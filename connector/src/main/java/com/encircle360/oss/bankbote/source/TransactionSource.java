@@ -22,7 +22,8 @@ public interface TransactionSource {
   /**
    * Whether an account with this key can come from this source. When a run cannot read the source,
    * none of the routed accounts it may hold is delivered: it might hold one of them as well, and an
-   * account that two sources hold is never delivered. The default, every key, is always safe.
+   * account that two sources hold is never delivered. An account the source lists under a key it
+   * may not hold is never delivered from it. The default, every key, is always safe.
    */
   default boolean mayHold(AccountKey key) {
     return true;

@@ -74,6 +74,9 @@ public final class ConfigurationCheck {
     if (properties.paypal() != null) {
       merchantsWithoutAccount(properties.paypal(), properties.accounts(), problems);
     }
+    if (properties.qonto() != null) {
+      organizationsWithoutAccount(properties.qonto(), properties.accounts(), problems);
+    }
     if (properties.statements() != null) {
       if (properties.hibiscus() == null) {
         problems.add("bankbote.statements needs bankbote.hibiscus");
@@ -316,6 +319,23 @@ public final class ConfigurationCheck {
     }
   }
 
+  private static void organizationsWithoutAccount(
+      Qonto qonto, List<Account> accounts, List<String> problems) {
+    Set<String> routed = new HashSet<>();
+    accounts.forEach(account -> routed.add(account.qonto()));
+    for (int i = 0; i < qonto.organizations().size(); i++) {
+      String name = qonto.organizations().get(i).name();
+      if (name != null && TARGET_NAME.matcher(name).matches() && !routed.contains(name)) {
+        problems.add(
+            "bankbote.qonto.organizations["
+                + i
+                + "] ("
+                + name
+                + ") has no account in bankbote.accounts");
+      }
+    }
+  }
+
   private static void merchantsWithoutAccount(
       PayPal paypal, List<Account> accounts, List<String> problems) {
     Set<String> routed = new HashSet<>();
@@ -438,6 +458,10 @@ public final class ConfigurationCheck {
     if (properties.paypal() != null) {
       properties.paypal().merchants().forEach(merchant -> merchants.add(merchant.merchantId()));
     }
+    Set<String> organizations = new HashSet<>();
+    if (properties.qonto() != null) {
+      properties.qonto().organizations().forEach(o -> organizations.add(o.name()));
+    }
     Map<AccountKey, Integer> counts = new LinkedHashMap<>();
     for (int i = 0; i < accounts.size(); i++) {
       Account account = accounts.get(i);
@@ -454,20 +478,36 @@ public final class ConfigurationCheck {
         if (account.currency() != null) {
           problems.add(prefix + ".currency belongs to a PayPal account only");
         }
-        if (properties.hibiscus() == null
-            && properties.qonto() == null
-            && properties.paypal() != null) {
+        if (account.qonto() != null) {
+          if (!organizations.contains(account.qonto())) {
+            problems.add(
+                prefix
+                    + " ("
+                    + iban.masked()
+                    + ") names an organization that bankbote.qonto.organizations does not"
+                    + " configure");
+          }
+        } else if (properties.hibiscus() == null && properties.qonto() != null) {
           problems.add(
               prefix
                   + " ("
                   + iban.masked()
-                  + ") is an account with IBAN, which needs bankbote.hibiscus or bankbote.qonto");
+                  + ") is an account with IBAN and without qonto, which needs bankbote.hibiscus");
+        } else if (properties.hibiscus() == null && properties.paypal() != null) {
+          problems.add(
+              prefix
+                  + " ("
+                  + iban.masked()
+                  + ") is an account with IBAN, which needs bankbote.hibiscus");
         }
         key = iban;
       } else {
         if (account.iban() != null) {
           problems.add(prefix + " has both iban and paypal; an account has exactly one");
           continue;
+        }
+        if (account.qonto() != null) {
+          problems.add(prefix + ".qonto belongs to an account with IBAN only");
         }
         if (!validMerchantId(account.paypal())) {
           problems.add(prefix + ".paypal" + MERCHANT_ID);

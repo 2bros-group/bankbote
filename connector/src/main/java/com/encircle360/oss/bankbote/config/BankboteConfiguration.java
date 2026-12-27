@@ -85,13 +85,17 @@ public class BankboteConfiguration {
                       TlsContexts.pinned(hibiscus.certificate()),
                       hibiscus.connectTimeout(),
                       hibiscus.requestTimeout()),
-                  clock)));
+                  clock,
+                  properties.accounts().stream()
+                      .filter(account -> account.qonto() != null)
+                      .map(account -> Iban.parse(account.iban()))
+                      .collect(Collectors.toSet()))));
     }
     if (properties.paypal() != null) {
       sources.addAll(paypal(properties.paypal(), properties.accounts(), clock));
     }
     if (properties.qonto() != null) {
-      sources.addAll(qonto(properties.qonto(), clock));
+      sources.addAll(qonto(properties.qonto(), properties.accounts(), clock));
     }
     sources.addAll(furtherSources);
     List<ErpNextClient> targets =
@@ -172,8 +176,11 @@ public class BankboteConfiguration {
     return sources;
   }
 
-  /** One source per organization, named {@code qonto-} and the name of the organization. */
-  private static List<Delivery.Source> qonto(Qonto qonto, Clock clock) {
+  /**
+   * One source per organization, named {@code qonto-} and the name of the organization, each with
+   * the accounts that name it.
+   */
+  private static List<Delivery.Source> qonto(Qonto qonto, List<Account> accounts, Clock clock) {
     List<Delivery.Source> sources = new ArrayList<>();
     for (Organization organization : qonto.organizations()) {
       QontoClient client =
@@ -190,7 +197,15 @@ public class BankboteConfiguration {
               qonto.rateLimitWait());
       sources.add(
           new Delivery.Source(
-              QONTO_PREFIX + organization.name(), new QontoSource(client, clock.getZone(), clock)));
+              QONTO_PREFIX + organization.name(),
+              new QontoSource(
+                  client,
+                  clock.getZone(),
+                  clock,
+                  accounts.stream()
+                      .filter(account -> organization.name().equals(account.qonto()))
+                      .map(account -> Iban.parse(account.iban()))
+                      .collect(Collectors.toSet()))));
     }
     return sources;
   }

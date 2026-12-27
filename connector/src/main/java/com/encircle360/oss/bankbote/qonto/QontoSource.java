@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -28,13 +29,14 @@ import tools.jackson.databind.JsonNode;
  * Bank Account of ERPNext holds in {@code iban}.
  *
  * <p>Each run begins with {@link #accounts()}, which asks Qonto for the bank accounts of the
- * organization. An account whose IBAN Qonto masks has no key and is never delivered; an external
- * account is left out. Every account is read on its own: the completed transactions settled since
- * the start of the first day of the window, and the pending, declined and reversed ones updated
- * since then, which are only counted. Every completed transaction identifies itself by Qonto's
- * {@code id}, the UTC day of its {@code created_at} and the part {@code m}, so neither complete
- * days nor a stable order are needed. The id of an account and of a row at the source is its
- * position in the reading, never Qonto's id, since it reaches logs.
+ * organization. Only the accounts the configuration gives to the organization are its to deliver.
+ * An account whose IBAN Qonto masks has no key and is never delivered; an external account is left
+ * out. Every account is read on its own: the completed transactions settled since the start of the
+ * first day of the window, and the pending, declined and reversed ones updated since then, which
+ * are only counted. Every completed transaction identifies itself by Qonto's {@code id}, the UTC
+ * day of its {@code created_at} and the part {@code m}, so neither complete days nor a stable order
+ * are needed. The id of an account and of a row at the source is its position in the reading, never
+ * Qonto's id, since it reaches logs.
  */
 public final class QontoSource implements TransactionSource {
 
@@ -46,6 +48,7 @@ public final class QontoSource implements TransactionSource {
   private final QontoClient client;
   private final ZoneId zone;
   private final Clock clock;
+  private final Set<AccountKey> accounts;
   private Map<String, QontoAccount> listed = Map.of();
   private int withoutIban;
   private int external;
@@ -54,20 +57,23 @@ public final class QontoSource implements TransactionSource {
    * @param client the client of the organization
    * @param zone the time zone of {@code bankbote.time-zone}, which decides the booking date
    * @param clock the clock that says when now is
+   * @param accounts the accounts the configuration gives to this organization
    */
-  public QontoSource(QontoClient client, ZoneId zone, Clock clock) {
+  public QontoSource(QontoClient client, ZoneId zone, Clock clock, Set<Iban> accounts) {
+    this.accounts = Set.copyOf(accounts);
     this.client = client;
     this.zone = zone;
     this.clock = clock;
   }
 
   /**
-   * Qonto knows its accounts by their IBAN, and which ones an organization holds is known only once
-   * it answers.
+   * Exactly the accounts the configuration gives to this organization. Another account that Qonto
+   * lists is never delivered from here, and an organization that cannot be read holds back no
+   * account of another source.
    */
   @Override
   public boolean mayHold(AccountKey key) {
-    return key.kind() == AccountKey.Kind.IBAN;
+    return accounts.contains(key);
   }
 
   /** Begins a run: the bank accounts of the organization, without the external ones. */
