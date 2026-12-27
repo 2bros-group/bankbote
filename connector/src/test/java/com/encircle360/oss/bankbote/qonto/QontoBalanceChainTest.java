@@ -126,4 +126,42 @@ class QontoBalanceChainTest {
                     row(4, "1.00", "8.00"))))
         .isEqualTo(Balance.DIFFERS);
   }
+
+  @Test
+  void aTransactionWithoutAnAmountWhoseBalanceIsNotTheOneBeforeItIsABreak() {
+    assertThat(
+            QontoBalanceChain.check(List.of(row(1, "10.00", "110.00"), row(2, "0.00", "120.00"))))
+        .isEqualTo(Balance.DIFFERS);
+    assertThat(
+            QontoBalanceChain.check(List.of(row(1, "10.00", "110.00"), row(2, "0.00", "110.00"))))
+        .isEqualTo(Balance.MATCHES);
+  }
+
+  @Test
+  void transactionsOfAGroupThatOnlyCancelEachOtherOutWithoutJoiningTheChainAreABreak() {
+    assertThat(
+            QontoBalanceChain.check(
+                List.of(
+                    row(1, "10.00", "110.00"),
+                    row(2, "5.00", "205.00"),
+                    row(2, "-5.00", "200.00"))))
+        .isEqualTo(Balance.DIFFERS);
+    assertThat(
+            QontoBalanceChain.check(
+                List.of(
+                    row(1, "10.00", "110.00"),
+                    row(2, "1.00", "111.00"),
+                    row(2, "5.00", "205.00"),
+                    row(2, "-5.00", "200.00"),
+                    row(3, "1.00", "112.00"))))
+        .isEqualTo(Balance.DIFFERS);
+    assertThat(
+            QontoBalanceChain.check(
+                List.of(
+                    row(1, "1.00", "101.00"),
+                    row(1, "5.00", "205.00"),
+                    row(1, "-5.00", "200.00"),
+                    row(2, "1.00", "102.00"))))
+        .isEqualTo(Balance.DIFFERS);
+  }
 }
