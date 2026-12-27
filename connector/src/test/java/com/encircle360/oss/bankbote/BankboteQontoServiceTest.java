@@ -8,6 +8,7 @@ import com.encircle360.oss.bankbote.delivery.RunCoordinator;
 import com.encircle360.oss.bankbote.delivery.RunReport;
 import com.encircle360.oss.bankbote.delivery.SourceReport;
 import com.encircle360.oss.bankbote.delivery.UnmappedAccount;
+import com.encircle360.oss.bankbote.source.SourceDetails;
 import com.encircle360.oss.bankbote.testing.FakeErpNext;
 import com.encircle360.oss.bankbote.testing.FakeHttpServer.Response;
 import com.encircle360.oss.bankbote.testing.FakeQonto;
@@ -388,5 +389,27 @@ class BankboteQontoServiceTest {
     assertThat(report.successful()).isTrue();
     assertThat(erpB.transactions()).hasSize(2);
     assertNothingOfQonto(output.getAll());
+  }
+
+  @Test
+  @Order(7)
+  void aBreakInTheBalancesMakesTheRunUnsuccessfulAndTheTransactionsStillArrive(
+      CapturedOutput output) throws Exception {
+    qontoB
+        .transaction(ACCOUNT_B, "df346899-3595-421a-8b26-00000000000b", at(3), 4200, "credit")
+        .field("settled_balance_cents", 1L);
+
+    RunReport report = run();
+    HttpResponse<String> health = call("GET", "/actuator/health");
+
+    assertThat(account(report, "DE87…0002").error()).isNull();
+    assertThat(account(report, "DE87…0002").details().balance())
+        .isEqualTo(SourceDetails.Balance.DIFFERS);
+    assertThat(account(report, "DE17…0001").successful()).isTrue();
+    assertThat(report.successful()).isFalse();
+    assertThat(erpB.transactions()).hasSize(3);
+    assertThat(output.getAll()).contains("balance differs");
+    assertNothingOfQonto(output.getAll());
+    assertNothingOfQonto(health.body());
   }
 }

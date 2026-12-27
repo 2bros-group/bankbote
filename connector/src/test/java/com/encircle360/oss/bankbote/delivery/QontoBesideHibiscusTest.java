@@ -124,7 +124,8 @@ class QontoBesideHibiscusTest {
             Duration.ofSeconds(5),
             Duration.ofSeconds(5),
             Duration.ZERO);
-    return new QontoSource(client, BERLIN, CLOCK, Set.of(Iban.parse(iban)));
+    return new QontoSource(
+        client, BERLIN, CLOCK, Set.of(Iban.parse(iban)), QontoSource.BalanceCheck.ENFORCE);
   }
 
   /** The run with the secret key of {@code company-b} given, so that a test can break it. */

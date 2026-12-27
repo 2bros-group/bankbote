@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.encircle360.oss.bankbote.account.AccountNumber;
 import com.encircle360.oss.bankbote.account.Iban;
+import com.encircle360.oss.bankbote.qonto.QontoSource.BalanceCheck;
 import com.encircle360.oss.bankbote.secret.Secret;
 import com.encircle360.oss.bankbote.source.SourceAccount;
 import com.encircle360.oss.bankbote.source.SourceDetails;
@@ -17,6 +18,7 @@ import com.encircle360.oss.bankbote.source.StructuredData;
 import com.encircle360.oss.bankbote.testing.FakeHttpServer.Request;
 import com.encircle360.oss.bankbote.testing.FakeHttpServer.Response;
 import com.encircle360.oss.bankbote.testing.FakeQonto;
+import com.encircle360.oss.bankbote.testing.FakeQonto.Row;
 import com.encircle360.oss.bankbote.tls.TlsContexts;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -80,6 +82,10 @@ class QontoSourceTest {
   }
 
   private QontoSource source(String secretKey, Clock clock) {
+    return source(secretKey, clock, BalanceCheck.ENFORCE);
+  }
+
+  private QontoSource source(String secretKey, Clock clock, BalanceCheck check) {
     QontoClient client =
         new QontoClient(
             "company-a",
@@ -90,7 +96,7 @@ class QontoSourceTest {
             Duration.ofSeconds(5),
             Duration.ofSeconds(5),
             Duration.ZERO);
-    return new QontoSource(client, BERLIN, clock, Set.of(Iban.parse(A1)));
+    return new QontoSource(client, BERLIN, clock, Set.of(Iban.parse(A1)), check);
   }
 
   private List<Request> searches() {
@@ -242,7 +248,7 @@ class QontoSourceTest {
                 StructuredData.NONE));
     assertThat(entries.transactions().toString()).doesNotContain(T1, "Example", "1234");
     assertThat(entries.details())
-        .isEqualTo(new SourceDetails(0, 0, SourceDetails.Balance.NOT_CHECKED, false));
+        .isEqualTo(new SourceDetails(0, 0, SourceDetails.Balance.NOT_CHECKED, true));
   }
 
   @Test
@@ -354,7 +360,59 @@ class QontoSourceTest {
     assertThat(entries.transactions()).isEmpty();
     assertThat(entries.unreadable()).isEmpty();
     assertThat(entries.details())
-        .isEqualTo(new SourceDetails(0, 0, 2, 0, 0, SourceDetails.Balance.NOT_CHECKED, false));
+        .isEqualTo(new SourceDetails(0, 0, 2, 0, 0, SourceDetails.Balance.NOT_CHECKED, true));
+  }
+
+  @Test
+  void comparesTheBalancesAlongTheCompletedTransactionsOfTheWindow() throws Exception {
+    qonto.account(ACCOUNT_1, A1);
+    qonto.transaction(ACCOUNT_1, T1, "2026-11-20T10:00:00Z", 1000, "credit");
+    qonto.transaction(ACCOUNT_1, T2, "2026-11-21T10:00:00Z", 300, "debit");
+    Row third = qonto.transaction(ACCOUNT_1, T3, "2026-11-22T10:00:00Z", 50, "credit");
+
+    assertThat(read().details())
+        .isEqualTo(new SourceDetails(0, 0, SourceDetails.Balance.MATCHES, true));
+
+    third.field("settled_balance_cents", 99_999L);
+
+    assertThat(read().details())
+        .isEqualTo(new SourceDetails(0, 0, SourceDetails.Balance.DIFFERS, true));
+    assertThat(booked(read())).hasSize(3);
+    source = source(SECRET_KEY, CLOCK, BalanceCheck.REPORT);
+    assertThat(read().details())
+        .isEqualTo(new SourceDetails(0, 0, SourceDetails.Balance.DIFFERS, false));
+    source = source(SECRET_KEY, CLOCK, BalanceCheck.OFF);
+    assertThat(read().details())
+        .isEqualTo(new SourceDetails(0, 0, SourceDetails.Balance.NOT_CHECKED, false));
+  }
+
+  @Test
+  void leavesTheBalanceUncheckedWhenACompletedTransactionCannotBeReadOrCarriesNoBalance()
+      throws Exception {
+    qonto.account(ACCOUNT_1, A1);
+    qonto.transaction(ACCOUNT_1, T1, "2026-11-20T10:00:00Z", 1000, "credit");
+    Row second = qonto.transaction(ACCOUNT_1, T2, "2026-11-21T10:00:00Z", 300, "debit");
+    qonto.transaction(ACCOUNT_1, T3, "2026-11-22T10:00:00Z", 50, "credit");
+
+    second.without("settled_balance_cents");
+    SourceEntries withoutBalance = read();
+    second.field("settled_balance_cents", 700L).field("side", "sideways");
+    SourceEntries unreadable = read();
+
+    assertThat(booked(withoutBalance)).hasSize(3);
+    assertThat(withoutBalance.details().balance()).isEqualTo(SourceDetails.Balance.NOT_CHECKED);
+    assertThat(unreadable.unreadable()).hasSize(1);
+    assertThat(unreadable.details().balance()).isEqualTo(SourceDetails.Balance.NOT_CHECKED);
+  }
+
+  @Test
+  void theValuesOfTheBalanceCheckAreThoseOfTheConfiguration() {
+    assertThat(BalanceCheck.parse("enforce")).contains(BalanceCheck.ENFORCE);
+    assertThat(BalanceCheck.parse("report")).contains(BalanceCheck.REPORT);
+    assertThat(BalanceCheck.parse("off")).contains(BalanceCheck.OFF);
+    assertThat(BalanceCheck.parse("Enforce")).isEmpty();
+    assertThat(BalanceCheck.parse(null)).isEmpty();
+    assertThat(BalanceCheck.REPORT.value()).isEqualTo("report");
   }
 
   @Test

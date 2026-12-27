@@ -128,6 +128,7 @@ class QontoValuesTest {
                 "Example note",
                 "example-gmbh-1234-7468",
                 "DE60123456780000000003",
+                null,
                 ""));
     assertThat(credit.amount()).isEqualTo(new BigDecimal("1234.56"));
     assertThat(debit).hasToString("QontoTransaction[]");
@@ -268,6 +269,24 @@ class QontoValuesTest {
       assertThat(QontoValues.purpose(transaction))
           .isEqualTo("Example invoice 7\nExample note\ntransfer");
     }
+  }
+
+  @Test
+  void readsTheBalanceAfterTheTransactionFromTheCentsAndLeavesItOutWhenItIsNoWholeNumber() {
+    assertThat(read("{\"settled_balance_cents\":11110}").settledBalance())
+        .isEqualTo(new BigDecimal("111.10"));
+    assertThat(read("{\"settled_balance_cents\":-250}").settledBalance())
+        .isEqualTo(new BigDecimal("-2.50"));
+    for (String changed :
+        new String[] {
+          "{\"settled_balance_cents\":null}",
+          "{\"settled_balance_cents\":111.1}",
+          "{\"settled_balance_cents\":\"11110\"}",
+          "{\"settled_balance_cents\":99999999999999999999}"
+        }) {
+      assertThat(read(changed).settledBalance()).isNull();
+    }
+    assertThat(read("{}").settledBalance()).isNull();
   }
 
   @Test

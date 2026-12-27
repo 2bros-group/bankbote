@@ -94,7 +94,8 @@ class ConfigurationCheckTest {
             List.of(new BankboteProperties.Organization("company-a", key, secret)),
             TEN,
             TEN,
-            Duration.ZERO);
+            Duration.ZERO,
+            "report");
 
     assertThat(problems(withSources(null, qonto, targets, accounts))).isEmpty();
     assertThat(problems(withSources(hibiscus(), qonto, targets, accounts))).isEmpty();
@@ -109,7 +110,7 @@ class ConfigurationCheckTest {
             problems(
                 withSources(
                     null,
-                    new BankboteProperties.Qonto(null, null, List.of(), null, null, null),
+                    new BankboteProperties.Qonto(null, null, List.of(), null, null, null, "off"),
                     targets,
                     accounts)))
         .containsExactly(

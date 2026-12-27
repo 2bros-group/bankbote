@@ -62,7 +62,7 @@ class QontoConfigurationTest {
   }
 
   private Qonto qonto(URI url, Path authorities, Organization... organizations) {
-    return new Qonto(url, authorities, List.of(organizations), TEN, TEN, TEN);
+    return new Qonto(url, authorities, List.of(organizations), TEN, TEN, TEN, "enforce");
   }
 
   private Qonto qonto(Organization... organizations) {
@@ -309,12 +309,13 @@ class QontoConfigurationTest {
                 properties(
                     hibiscus(),
                     null,
-                    new Qonto(QontoClient.PRODUCTION, null, null, TEN, TEN, null),
+                    new Qonto(QontoClient.PRODUCTION, null, null, TEN, TEN, null, null),
                     List.of(new Account(A1, "company-a")),
                     null)))
         .containsExactly(
             "bankbote.qonto.organizations is empty",
-            "bankbote.qonto.rate-limit-wait must not be negative");
+            "bankbote.qonto.rate-limit-wait must not be negative",
+            "bankbote.qonto.balance-check is none of enforce, report and off: null");
 
     Qonto broken =
         new Qonto(
@@ -329,7 +330,8 @@ class QontoConfigurationTest {
                 organization("company-b")),
             Duration.ZERO,
             null,
-            Duration.ofSeconds(-1));
+            Duration.ofSeconds(-1),
+            "always");
 
     assertThat(problems(properties(broken)))
         .containsExactly(
@@ -347,6 +349,7 @@ class QontoConfigurationTest {
             "bankbote.qonto.connect-timeout must be positive",
             "bankbote.qonto.request-timeout must be positive",
             "bankbote.qonto.rate-limit-wait must not be negative",
+            "bankbote.qonto.balance-check is none of enforce, report and off: always",
             "bankbote.qonto.organizations[5] (company-b) has no account in bankbote.accounts");
   }
 
@@ -412,7 +415,8 @@ class QontoConfigurationTest {
                         Path.of("/run/secrets/qonto-b/secret-key"))),
                 Duration.ofSeconds(10),
                 Duration.ofSeconds(60),
-                Duration.ofSeconds(60)));
+                Duration.ofSeconds(60),
+                "enforce"));
     assertThat(properties.accounts())
         .containsExactly(new Account(A1, null, null, "company-a", "company-a"));
     assertThat(properties.hibiscus()).isNull();

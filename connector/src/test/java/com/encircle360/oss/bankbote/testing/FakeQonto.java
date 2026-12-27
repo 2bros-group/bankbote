@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -93,6 +94,7 @@ public final class FakeQonto implements AutoCloseable {
   public static final class Row {
     private final Map<String, Object> fields = new LinkedHashMap<>();
     private final Map<String, Instant> times = new ConcurrentHashMap<>();
+    private final Set<String> removed = ConcurrentHashMap.newKeySet();
 
     /**
      * Sets a field of the JSON; null writes the JSON value {@code null}. The times the server
@@ -111,6 +113,7 @@ public final class FakeQonto implements AutoCloseable {
 
     /** Leaves a field out of the answer. */
     public synchronized Row without(String name) {
+      removed.add(name);
       fields.remove(name);
       return this;
     }
@@ -158,6 +161,16 @@ public final class FakeQonto implements AutoCloseable {
 
     synchronized Map<String, Object> json() {
       return new LinkedHashMap<>(fields);
+    }
+
+    /** The JSON with the balance after the transaction, unless the test set or removed it. */
+    synchronized Map<String, Object> json(Long settledBalanceCents) {
+      Map<String, Object> json = json();
+      if (settledBalanceCents != null && !removed.contains("settled_balance_cents")) {
+        json.putIfAbsent("settled_balance", settledBalanceCents / 100.0);
+        json.putIfAbsent("settled_balance_cents", settledBalanceCents);
+      }
+      return json;
     }
   }
 
@@ -291,8 +304,6 @@ public final class FakeQonto implements AutoCloseable {
         .field("transaction_id", "example-gmbh-1234-" + tail)
         .field("amount", cents / 100.0)
         .field("amount_cents", cents)
-        .field("settled_balance", 1111.1)
-        .field("settled_balance_cents", 111110)
         .field("attachment_ids", List.of())
         .field("logo", Map.of())
         .field("local_amount", cents / 100.0)
@@ -520,9 +531,39 @@ public final class FakeQonto implements AutoCloseable {
     meta.put("total_count", selected.size());
     meta.put("per_page", perPage);
     Map<String, Object> answer = new LinkedHashMap<>();
-    answer.put("transactions", selected.subList(from, to).stream().map(Row::json).toList());
+    Map<Row, Long> balances = settledBalances(String.valueOf(account.get("id")));
+    answer.put(
+        "transactions",
+        selected.subList(from, to).stream().map(row -> row.json(balances.get(row))).toList());
     answer.put("meta", meta);
     return Response.json(200, JSON.writeValueAsString(answer));
+  }
+
+  /**
+   * The balance of the account after each of its completed transactions, in the order of {@code
+   * settled_at}, from a balance of zero: what Qonto gives as {@code settled_balance_cents}.
+   */
+  private Map<Row, Long> settledBalances(String accountId) {
+    List<Row> completed = new ArrayList<>();
+    for (Row row : rows) {
+      if (accountId.equals(row.get("bank_account_id"))
+          && "completed".equals(row.get("status"))
+          && row.at("settled_at") != null
+          && row.get("amount_cents") instanceof Long) {
+        completed.add(row);
+      }
+    }
+    completed.sort(
+        Comparator.comparing((Row row) -> row.at("settled_at"))
+            .thenComparing(row -> String.valueOf(row.get("id"))));
+    Map<Row, Long> balances = new IdentityHashMap<>();
+    long balance = 0;
+    for (Row row : completed) {
+      long cents = (Long) row.get("amount_cents");
+      balance += "debit".equals(row.get("side")) ? -cents : cents;
+      balances.put(row, balance);
+    }
+    return balances;
   }
 
   /** Whether a time passes a date filter; a transaction without the time passes none. */
