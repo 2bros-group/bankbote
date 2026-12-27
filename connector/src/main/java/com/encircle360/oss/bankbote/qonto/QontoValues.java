@@ -51,6 +51,9 @@ final class QontoValues {
       Pattern.compile("[\\s\\p{Cntrl}]+", Pattern.UNICODE_CHARACTER_CLASS);
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  /** What the purpose line of an amount in another currency begins with. */
+  private static final String ORIGINAL = "Original amount: ";
+
   private QontoValues() {}
 
   /** The decimals of a currency, by which Qonto's cents are counted. */
@@ -82,8 +85,6 @@ final class QontoValues {
   }
 
   /** The bank accounts of the answer of {@code GET /v2/organization}. */
-  private static final String ORIGINAL = "Original amount: ";
-
   static List<QontoAccount> accounts(JsonNode answer) {
     JsonNode list = answer.path("organization").path("bank_accounts");
     if (!list.isArray()) {
