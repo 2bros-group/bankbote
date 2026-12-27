@@ -52,7 +52,7 @@ The messages name keys, paths and masked IBANs, never the content of a file. Err
 
 ## Hibiscus Server
 
-Without `bankbote.hibiscus`, Bankbote starts only if [PayPal](#paypal) or [Qonto](#qonto) is configured; then there are no statements, and accounts with an IBAN only with Qonto.
+Without `bankbote.hibiscus`, Bankbote starts only if [PayPal](#paypal) or [Qonto](#qonto) is configured; then there are no statements, and every account with an IBAN names its organization with `qonto`.
 
 | Key | Default | Meaning and check |
 |---|---|---|
@@ -107,7 +107,7 @@ At least one target is required.
 
 ## Qonto
 
-One organization (`organizations[n]`) per organization at Qonto; each is a source of its own, called `qonto-<name>`, whose bank accounts are accounts with an IBAN. What Qonto delivers and how it arrives in ERPNext: [Qonto](qonto.md). **The source has never run against a real Qonto account.**
+One organization (`organizations[n]`) per organization at Qonto; each is a source of its own, called `qonto-<name>`, whose bank accounts are the accounts under `bankbote.accounts` that name it with `qonto`. What Qonto delivers and how it arrives in ERPNext: [Qonto](qonto.md). **The source has never run against a real Qonto account.**
 
 | Key | Default | Meaning and check |
 |---|---|---|
@@ -120,7 +120,7 @@ One organization (`organizations[n]`) per organization at Qonto; each is a sourc
 | `bankbote.qonto.request-timeout` | `60s` | timeout for a response, positive |
 | `bankbote.qonto.rate-limit-wait` | `60s` | how long a call waits for Qonto in total on HTTP 429 and on HTTP 503 with `Retry-After`, not negative; after that, the call fails for this run |
 
-`bankbote.qonto` without an organization prevents the start (`bankbote.qonto.organizations is empty`). The organizations are a list like the targets and come as a whole either from the file or from environment variables:
+`bankbote.qonto` without an organization prevents the start (`bankbote.qonto.organizations is empty`), and so does an organization that no account under `bankbote.accounts` names with `qonto` (`bankbote.qonto.organizations[1] (unternehmen-b) has no account in bankbote.accounts`). The organizations are a list like the targets and come as a whole either from the file or from environment variables:
 
 ```bash
 BANKBOTE_QONTO_ORGANIZATIONS_0_NAME=unternehmen-a
@@ -130,18 +130,19 @@ BANKBOTE_QONTO_ORGANIZATIONS_0_SECRET_KEY_FILE=/run/secrets/qonto-a/secret-key
 
 ## Accounts
 
-An account is either an account with an IBAN, at Hibiscus Server or at a Qonto organization, or one currency of a PayPal business account, never both. Which source holds an IBAN is not configured: the source that lists it in a run delivers it, and an IBAN that two sources list goes to neither, see [Qonto](qonto.md#limits-and-errors-of-the-source).
+An account is an account with an IBAN at Hibiscus Server, an account with an IBAN at a Qonto organization, or one currency of a PayPal business account. Bankbote delivers an account only from the source it names, and a source that cannot be read holds back only its own accounts.
 
 | Key | Meaning and check |
 |---|---|
-| `bankbote.accounts[n].iban` | IBAN of the account, with or without spaces; must be valid. Requires `bankbote.hibiscus` or `bankbote.qonto` (`… is an account with IBAN, which needs bankbote.hibiscus or bankbote.qonto`) |
+| `bankbote.accounts[n].iban` | IBAN of the account, with or without spaces; must be valid. Without `qonto`, the account is one of Hibiscus Server and requires `bankbote.hibiscus` (`… is an account with IBAN, which needs bankbote.hibiscus`; with Qonto configured `… is an account with IBAN and without qonto, which needs bankbote.hibiscus`) |
+| `bankbote.accounts[n].qonto` | only with `iban`: the name of the organization under `bankbote.qonto.organizations` that holds the account. An unknown name prevents the start (`… names an organization that bankbote.qonto.organizations does not configure`), and so does `qonto` on a PayPal account (`bankbote.accounts[1].qonto belongs to an account with IBAN only`) |
 | `bankbote.accounts[n].paypal` | instead of `iban`: the merchant id of a business account configured under `bankbote.paypal.merchants` |
 | `bankbote.accounts[n].currency` | only with `paypal`: the currency, ISO 4217 in upper case with a fixed number of decimal places, such as `EUR` |
 | `bankbote.accounts[n].target` | name of a configured target |
 
 Each IBAN and each pair of merchant and currency may appear only once, and not once per target either. At least one account is required. Accounts of Hibiscus Server or of a Qonto organization and currencies of a merchant that are missing here are delivered nowhere by Bankbote; they appear as unmapped in the report. In ERPNext, a PayPal account needs a bank account of the company without an IBAN, with `PAYPAL:<MERCHANT-ID>:<CURRENCY>` in the *Bank Account No* field (`bank_account_no`), see [PayPal](paypal.md#setting-up-in-erpnext).
 
-As environment variables, the whole list comes from them, accounts with an IBAN and PayPal accounts together:
+As environment variables, the whole list comes from them, accounts at Hibiscus Server, at Qonto and at PayPal together:
 
 ```bash
 BANKBOTE_ACCOUNTS_0_IBAN=DE17123456780000000001
@@ -149,6 +150,9 @@ BANKBOTE_ACCOUNTS_0_TARGET=unternehmen-a
 BANKBOTE_ACCOUNTS_1_PAYPAL=AB2CDEFGH3JMN
 BANKBOTE_ACCOUNTS_1_CURRENCY=EUR
 BANKBOTE_ACCOUNTS_1_TARGET=unternehmen-a
+BANKBOTE_ACCOUNTS_2_IBAN=DE87123456780000000002
+BANKBOTE_ACCOUNTS_2_QONTO=unternehmen-b
+BANKBOTE_ACCOUNTS_2_TARGET=unternehmen-b
 ```
 
 ## Statements

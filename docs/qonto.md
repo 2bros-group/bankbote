@@ -20,19 +20,23 @@ bankbote:
         secret-key-file: /run/secrets/qonto-b/secret-key
   accounts:
     - iban: DE17123456780000000001
+      qonto: unternehmen-a
       target: unternehmen-a
     - iban: DE87123456780000000002
+      qonto: unternehmen-b
       target: unternehmen-b
+    - iban: DE60123456780000000003   # without qonto: an account at Hibiscus Server
+      target: unternehmen-a
 ```
 
 - **The API key** is the pair of *login* and *secret key* that Qonto shows in the web app in the settings under *Integrations and Partnerships*, *API key*. Write each into a file with one line. The key reads everything of the organization that the API offers; Bankbote calls two endpoints with `GET` and nothing else, see [Reading](#reading-accounts).
-- **An account** is named by its IBAN only. The configuration does not say which source holds an IBAN: every run asks Hibiscus Server and every Qonto organization for their accounts, and the source that lists the IBAN delivers it. An IBAN that two sources list goes to neither, see [Limits and errors of the source](#limits-and-errors-of-the-source).
+- **An account** names its IBAN and, with `qonto`, the organization that holds it. An account with `qonto` belongs to exactly that organization, an account with an IBAN and without `qonto` to Hibiscus Server. Bankbote delivers an account only from the source the configuration gives it to, and a source that cannot be read holds back only its own accounts. Every organization needs at least one account, and `qonto` must name a configured organization, see [Configuration](configuration.md#accounts).
 - **A source is called** `qonto-<name>` in the log, the report and the health output, for example `qonto-unternehmen-a`. The name is yours; nothing Qonto says about the organization is shown.
 - **Without Hibiscus Server:** Bankbote starts with `bankbote.qonto` alone. There are then no statements (`bankbote.statements` needs `bankbote.hibiscus`) and no notifications, so the schedule and `POST /run` start the runs.
 
 ## Setting up in ERPNext
 
-Nothing differs from an account of a bank behind Hibiscus Server: the company's ERPNext needs a **Bank Account** with the IBAN of the Qonto account, marked as a company account, with a ledger account in euros. Bankbote finds it through the IBAN. See [Operation](operation.md#qonto).
+In ERPNext, nothing differs from an account of a bank behind Hibiscus Server: the company's ERPNext needs a **Bank Account** with the IBAN of the Qonto account, marked as a company account, with a ledger account in euros. Bankbote finds it through the IBAN. See [Operation](operation.md#qonto).
 
 ## Fields in ERPNext
 
@@ -81,9 +85,10 @@ A transaction that cannot be read safely is never delivered and counts as `faile
 - **Rate limit:** on HTTP 429, Bankbote waits one second, then twice as long each time, for at most `rate-limit-wait` per call; on HTTP 503 with `Retry-After` in seconds, it waits that long, within the same limit. After that the call fails.
 - **A refused key** (HTTP 401 or 403) fails the organization: `Qonto for organization unternehmen-b refused the login and secret key (HTTP 401)`. Qonto throttles an address after 200 refused requests in an hour; Bankbote makes one request per run and organization in that case.
 - **Other answers** (HTTP 5xx, a redirect, an answer that is no JSON object or larger than 16 MiB, a list that does not match its own counts) fail the organization or the account with the HTTP status and Qonto's error code, never with a text of the answer.
-- **An organization that cannot be read fails every account with an IBAN in that run**, also those of Hibiscus Server and of other organizations: the configuration does not say which source holds an IBAN, so while one source of IBANs is silent, Bankbote cannot rule out that it holds the account too. Nothing is lost; the next run that reads every source delivers. In the same way a Hibiscus Server that cannot be read fails the Qonto accounts. PayPal accounts are not affected.
-- **An IBAN that two sources list** (Hibiscus Server and a Qonto organization, or two organizations) is delivered by neither: `the sources hibiscus and qonto-unternehmen-b each have an account with this IBAN`. Remove the account from Hibiscus Server, or do not configure the organization.
-- **A masked IBAN.** Until Qonto has verified an organization, it masks the IBANs of its accounts with `X`. Such an account has no IBAN Bankbote can use: it is listed as unmapped without a key, and the source carries the note `1 account(s) have no valid IBAN and are not delivered; Qonto masks the IBAN until the organization is verified`. A configured IBAN that no source lists is an error of that account.
+- **An organization that cannot be read fails only its own accounts** (`the source qonto-unternehmen-b could not be read in this run`). Hibiscus Server, PayPal and the other organizations deliver in the same run, and the other way round: without Hibiscus Server, the accounts at Qonto still arrive. The run is unsuccessful and is repeated once, see [Operation](operation.md#a-source-fails).
+- **An account that the organization does not list** (closed long ago, a wrong IBAN, the IBAN of another organization, a masked IBAN) is unsuccessful in every run: `the source qonto-unternehmen-b has no account with this IBAN`, on the line of the account with its masked IBAN. It is never silently empty.
+- **An account that another source lists too.** Bankbote delivers an account only from the source it belongs to. When Hibiscus Server lists an IBAN that the configuration gives to an organization, or an organization lists an IBAN of Hibiscus Server or of another organization, that other account is never delivered; it appears in the report as unmapped at the source that listed it (`account DE87…0002 (id 7 at the source hibiscus) is mapped to no target`). Moving an account from one source to the other later delivers its transactions of the window a second time, since each source computes the fixed `transaction_id` its own way: move an account only together with a look at the window, or keep it where it is.
+- **A masked IBAN.** Until Qonto has verified an organization, it masks the IBANs of its accounts with `X`. Such an account has no IBAN Bankbote can use: it is listed as unmapped without a key, and the source carries the note `1 account(s) have no valid IBAN and are not delivered; Qonto masks the IBAN until the organization is verified`. The configured account then fails as one the organization does not list.
 - **Closed accounts** are read like active ones, so that the last transactions before closing still arrive. **External accounts** that an organization connected to Qonto are not asked for and never read.
 - **No balance check.** Qonto reports balances, but Bankbote does not compare them; the report says `balance not checked`.
 - **The sandbox is not supported.** Qonto's sandbox needs an additional header with a staging token, which Bankbote does not send.

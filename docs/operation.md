@@ -285,10 +285,10 @@ If PayPal fails or the credentials do not match the merchant id, only this merch
 > **The Qonto source has never run against a real Qonto account.** Before the first run with an organization of your own, go through the [checklist](qonto.md#checklist-before-the-first-real-run) on a copy of the ERPNext site.
 
 1. At Qonto, in the settings of the organization under *Integrations and Partnerships*, *API key*, read the login and the secret key and write each into a file, see [Qonto](qonto.md#configuration). The key is not limited to reading; keep the files like the master password.
-2. Enter the organization under `bankbote.qonto.organizations[n]` with a name of your choice, and each of its accounts under `bankbote.accounts` with `iban` and `target`, see [Configuration](configuration.md#qonto).
+2. Enter the organization under `bankbote.qonto.organizations[n]` with a name of your choice, and each of its accounts under `bankbote.accounts` with `iban`, `qonto` (that name) and `target`, see [Configuration](configuration.md#qonto).
 3. In ERPNext, the company needs a bank account with the IBAN of the Qonto account, marked as a company account, as for every account with an IBAN.
 4. **Network:** outbound, Bankbote needs HTTPS to `thirdparty.qonto.com` (port 443) and nothing else from Qonto; Qonto never calls Bankbote.
-5. An account must not be in Hibiscus Server and at Qonto at once: an IBAN that two sources list is delivered by neither.
+5. An account belongs to one source. If it is also set up in Hibiscus Server, only the source the configuration names delivers it, and the other one reports it as unmapped; do not move an account between the two without looking at the window, see [Qonto](qonto.md#limits-and-errors-of-the-source).
 
 The Qonto transactions come with every run: after startup, by schedule and after every notification from the Hibiscus Server; there is no schedule of its own for Qonto. Without a Hibiscus Server, the schedule and `POST /run` start the runs.
 
@@ -299,7 +299,7 @@ target unternehmen-b account DE87…0002: found 6, delivered 5, existing 0, pend
 
 `pending` counts the transactions Qonto has not completed, `denied` the declined ones, `outside window` what Qonto listed for the range asked for but settled outside it; holds, releases and the balance check belong to PayPal and stay zero and `not checked`. A reversed transaction counts as `failed` and makes the account unsuccessful until a person has looked at it, see [Qonto](qonto.md#what-is-delivered-and-what-is-not).
 
-If Qonto fails or refuses the key of an organization, the message names the organization by its configured name, the HTTP status and Qonto's error code, and every account with an IBAN waits for the next run, see [A source fails](#a-source-fails).
+If Qonto fails or refuses the key of an organization, only the accounts of this organization get nothing in that run, see [A source fails](#a-source-fails); the message names the organization by its configured name, the HTTP status and Qonto's error code. An account that the organization does not list fails with `the source qonto-unternehmen-b has no account with this IBAN`.
 
 ## Backfill
 
@@ -374,7 +374,7 @@ The probe port is a second listener of the same server. It compares method and p
 
 ### A source fails
 
-With several sources, the failure of one source affects only the mapped accounts it can hold; the Hibiscus Server and every Qonto organization can hold any account with an IBAN, a PayPal merchant only its own currencies. So a Hibiscus Server or a Qonto organization that cannot be read fails every mapped account with an IBAN in that run, whichever of them holds it. These accounts appear in the report with `the source <name> could not be read in this run`; the accounts of the other sources go through in the same run. The run is not successful (health `DOWN`), is repeated once after `bankbote.notify-delay` and keeps a [backfill](#backfill) open. If no source can be read, the run asks no target, as with a single source. If more than one source offers the same account, it gets nothing (`the sources … each have an account with this IBAN`); this is a setup error that a person must fix.
+With several sources, the failure of one source affects only the mapped accounts it can hold; the Hibiscus Server holds the accounts with an IBAN that name no Qonto organization, a Qonto organization the accounts that name it, a PayPal merchant its own currencies. These accounts appear in the report with `the source <name> could not be read in this run`; the accounts of the other sources go through in the same run. The run is not successful (health `DOWN`), is repeated once after `bankbote.notify-delay` and keeps a [backfill](#backfill) open. If no source can be read, the run asks no target, as with a single source. If more than one source offers the same account, it gets nothing (`the sources … each have an account with this IBAN`); this is a setup error that a person must fix.
 
 Per run, the log has one line per account and target, one per unmapped account and a final line; with several sources, first one per source, `source hibiscus: 5 account(s)` or `source <name> cannot be read: …`, and for an unmapped account the name of the source (`id 5 at the source hibiscus`):
 
