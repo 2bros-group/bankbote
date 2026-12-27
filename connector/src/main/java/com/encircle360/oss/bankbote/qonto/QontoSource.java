@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
@@ -31,19 +32,17 @@ import tools.jackson.databind.JsonNode;
  * <p>Each run begins with {@link #accounts()}, which asks Qonto for the bank accounts of the
  * organization. Only the accounts the configuration gives to the organization are its to deliver.
  * An account whose IBAN Qonto masks has no key and is never delivered; an external account is left
- * out. Every account is read on its own: the completed transactions settled since the start of the
- * first day of the window, and the pending, declined and reversed ones updated since then, which
- * are only counted. Every completed transaction identifies itself by Qonto's {@code id}, the UTC
- * day of its {@code created_at} and the part {@code m}, so neither complete days nor a stable order
- * are needed. The id of an account and of a row at the source is its position in the reading, never
- * Qonto's id, since it reaches logs.
+ * out, and so is a closed one that the configuration does not give to the organization. Every
+ * account is read on its own: the completed transactions settled since the start of the first day
+ * of the window, and the pending, declined and reversed ones updated since then, which are only
+ * counted and never fail the account. Every completed transaction identifies itself by Qonto's
+ * {@code id}, the UTC day of its {@code created_at} and the part {@code m}, so neither complete
+ * days nor a stable order are needed. The id of an account and of a row at the source is its
+ * position in the reading, never Qonto's id, since it reaches logs.
  */
 public final class QontoSource implements TransactionSource {
 
   private static final String UNKNOWN_STATUS = "status is none of pending, declined and reversed";
-  private static final String REVERSED =
-      "is reversed: Qonto took it back after completing it, so what was delivered of it before"
-          + " must be checked by hand";
 
   private final QontoClient client;
   private final ZoneId zone;
@@ -52,6 +51,7 @@ public final class QontoSource implements TransactionSource {
   private Map<String, QontoAccount> listed = Map.of();
   private int withoutIban;
   private int external;
+  private int closed;
 
   /**
    * @param client the client of the organization
@@ -82,6 +82,7 @@ public final class QontoSource implements TransactionSource {
     listed = Map.of();
     withoutIban = 0;
     external = 0;
+    closed = 0;
     List<QontoAccount> all;
     try {
       all = client.accounts();
@@ -96,7 +97,12 @@ public final class QontoSource implements TransactionSource {
         external++;
         continue;
       }
-      if (Iban.tryParse(account.iban()).isEmpty()) {
+      Optional<Iban> iban = Iban.tryParse(account.iban());
+      if (account.closed() && (iban.isEmpty() || !this.accounts.contains(iban.get()))) {
+        closed++;
+        continue;
+      }
+      if (iban.isEmpty()) {
         withoutIban++;
       }
       String position = Integer.toString(i + 1);
@@ -134,7 +140,7 @@ public final class QontoSource implements TransactionSource {
     List<SourceTransaction> transactions = new ArrayList<>();
     List<Unreadable> unreadable = new ArrayList<>();
     if (!start.isBefore(now)) {
-      return new SourceEntries(transactions, unreadable, details(0, 0));
+      return new SourceEntries(transactions, unreadable, details(0, 0, 0));
     }
     QontoRows settled;
     List<JsonNode> unsettled;
@@ -154,21 +160,26 @@ public final class QontoSource implements TransactionSource {
       }
     }
     int denied = 0;
+    int reversed = 0;
     for (JsonNode row : unsettled) {
       String id = Integer.toString(++position);
       switch (QontoValues.status(row)) {
         case QontoValues.PENDING -> transactions.add(pending(id));
         case QontoValues.DECLINED -> denied++;
-        case QontoValues.REVERSED -> unreadable.add(new Unreadable(id, REVERSED));
+        case QontoValues.REVERSED -> reversed++;
         default -> unreadable.add(new Unreadable(id, UNKNOWN_STATUS));
       }
     }
-    return new SourceEntries(transactions, unreadable, details(denied, settled.outside()));
+    return new SourceEntries(
+        transactions, unreadable, details(denied, reversed, settled.outside()));
   }
 
-  /** Qonto's balance is not compared with the transactions. */
-  private static SourceDetails details(int denied, int outside) {
-    return new SourceDetails(denied, outside, Balance.NOT_CHECKED, false);
+  /**
+   * Qonto's balance is not compared with the transactions. The reversed transactions are counted as
+   * releases: records that take a pending amount back and are never delivered.
+   */
+  private static SourceDetails details(int denied, int reversed, int outside) {
+    return new SourceDetails(denied, 0, reversed, 0, outside, Balance.NOT_CHECKED, false);
   }
 
   /** The accounts of the run that are not read, in counts. */
@@ -183,6 +194,9 @@ public final class QontoSource implements TransactionSource {
     }
     if (external > 0) {
       notes.add(external + " external account(s) are not read");
+    }
+    if (closed > 0) {
+      notes.add(closed + " closed account(s) that bankbote.accounts does not name are not read");
     }
     return notes;
   }

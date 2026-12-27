@@ -19,6 +19,8 @@ import java.time.Instant;
  * @param note the note a person added at Qonto
  * @param humanId Qonto's human readable {@code transaction_id}
  * @param counterpartyIban the account of the counterparty when Qonto marks it as an IBAN
+ * @param original the amount and currency of the payment when it is not the currency of the
+ *     account, such as {@code 12.34 USD}
  */
 record QontoTransaction(
     String id,
@@ -30,7 +32,8 @@ record QontoTransaction(
     String reference,
     String note,
     String humanId,
-    String counterpartyIban) {
+    String counterpartyIban,
+    String original) {
 
   @Override
   public String toString() {

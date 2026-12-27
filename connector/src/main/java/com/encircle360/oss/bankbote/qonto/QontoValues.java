@@ -82,6 +82,8 @@ final class QontoValues {
   }
 
   /** The bank accounts of the answer of {@code GET /v2/organization}. */
+  private static final String ORIGINAL = "Original amount: ";
+
   static List<QontoAccount> accounts(JsonNode answer) {
     JsonNode list = answer.path("organization").path("bank_accounts");
     if (!list.isArray()) {
@@ -94,7 +96,8 @@ final class QontoValues {
               text(node, "id"),
               text(node, "iban"),
               text(node, "currency"),
-              node.path("is_external_account").asBoolean(false)));
+              node.path("is_external_account").asBoolean(false),
+              text(node, "status").equals("closed")));
     }
     return accounts;
   }
@@ -156,7 +159,33 @@ final class QontoValues {
         clean(text(row, "reference")),
         clean(text(row, "note")),
         humanId.length() > REFERENCE_LENGTH ? "" : humanId,
-        counterpartyIban(row));
+        counterpartyIban(row),
+        original(row, currency));
+  }
+
+  /**
+   * The amount in the currency of the payment when that is not the currency of the account, as
+   * {@code 12.34 USD}, from {@code local_amount_cents} and {@code local_currency}. Empty when the
+   * currencies are equal, and also when either field is missing or cannot be read strictly: the
+   * line is an addition to the purpose and never a reason to refuse the row.
+   */
+  private static String original(JsonNode row, String currency) {
+    String local = text(row, "local_currency");
+    JsonNode cents = row.get("local_amount_cents");
+    if (local.equals(currency)
+        || cents == null
+        || !cents.isIntegralNumber()
+        || !cents.canConvertToLong()
+        || cents.longValue() < 0) {
+      return "";
+    }
+    try {
+      return BigDecimal.valueOf(cents.longValue(), fractionDigits(local)).toPlainString()
+          + " "
+          + local;
+    } catch (IllegalArgumentException e) {
+      return "";
+    }
   }
 
   /**
@@ -175,13 +204,15 @@ final class QontoValues {
 
   /**
    * The purpose of a row, one value per line in a fixed order: the reference of the payment, the
-   * note and Qonto's kind of operation. Empty lines fall away and equal lines appear once.
+   * note, Qonto's kind of operation and, for a payment in another currency than the account, the
+   * original amount. Empty lines fall away and equal lines appear once.
    */
   static String purpose(QontoTransaction transaction) {
     Set<String> lines = new LinkedHashSet<>();
     lines.add(transaction.reference());
     lines.add(transaction.note());
     lines.add(transaction.operationType());
+    lines.add(transaction.original().isEmpty() ? "" : ORIGINAL + transaction.original());
     lines.remove("");
     return String.join("\n", lines);
   }
