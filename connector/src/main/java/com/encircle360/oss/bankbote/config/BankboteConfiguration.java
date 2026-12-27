@@ -115,7 +115,8 @@ public class BankboteConfiguration {
                             Collectors.toMap(
                                 Target::name,
                                 target ->
-                                    StatementMode.parse(target.statementMode()).orElseThrow()))));
+                                    StatementMode.parse(target.statementMode()).orElseThrow()))),
+            properties.earliestDate());
     return new RunCoordinator(
         delivery::run,
         clock,

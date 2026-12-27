@@ -13,10 +13,12 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.core.env.StandardEnvironment;
@@ -138,6 +140,18 @@ class BankboteConfigurationTest {
                 List.of("pdf")));
     assertThat(folderOnly.statements().directory()).isNull();
     assertThat(off.statements()).isNull();
+  }
+
+  @Test
+  void bindsTheEarliestDateAsAnIsoDateAndRefusesAnotherFormWithTheNameOfTheSetting() {
+    assertThat(bind(Map.of("BANKBOTE_EARLIEST_DATE", "2027-01-01")).earliestDate())
+        .isEqualTo(LocalDate.of(2027, 1, 1));
+    assertThat(bind(Map.of("BANKBOTE_LOOKBACK_DAYS", "7")).earliestDate()).isNull();
+    assertThatThrownBy(() -> bind(Map.of("BANKBOTE_EARLIEST_DATE", "01.01.2027")))
+        .isInstanceOf(BindException.class)
+        .hasMessageContaining("bankbote.earliest-date")
+        .rootCause()
+        .hasMessageContaining("01.01.2027");
   }
 
   @Test
