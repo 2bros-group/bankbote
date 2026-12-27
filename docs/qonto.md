@@ -113,7 +113,7 @@ In one real organization, the chain held over the whole history of an account, s
 ## Limits and errors of the source
 
 - **Window:** every run reads from the start of the first day of the window (`lookback-days`, or `backfill-from`) in `bankbote.time-zone` until now: completed transactions by `settled_at`, the others by `updated_at`.
-- **Ten thousand transactions per search.** Qonto lists at most 10,000 transactions per search. Bankbote never asks beyond them: when a range holds more, it halves the range, down to one minute; a minute with more than 10,000 transactions fails the account (`holds more than the 10000 transactions it lists, even in the shortest range Bankbote asks for`). The search for pending, declined and reversed transactions is not split.
+- **Ten thousand transactions per search.** Qonto lists at most 10,000 transactions per search. Bankbote never asks beyond them: when the count of a range reaches 10,000 (`total_count` of 10,000 or more, or the 100 pages that 10,000 fill), it halves the range, down to one minute. A count of exactly 10,000 is treated like a larger one, because the documentation does not say whether `total_count` stops at 10,000 for a larger result; if it did, reading the 10,000 would silently leave out the rest. A minute whose count still reaches 10,000 fails the account (`holds more than the 10000 transactions it lists, even in the shortest range Bankbote asks for`). The search for pending, declined and reversed transactions is not split; a count there that reaches 10,000 fails the account the same way.
 - **A list that changes while it is read** (another total on a later page) fails the account for this run rather than risk a transaction that slipped between two pages.
 - **Rate limit:** on HTTP 429, Bankbote waits one second, then twice as long each time, for at most `rate-limit-wait` per call; on HTTP 503 with `Retry-After` in seconds, it waits that long, within the same limit. After that the call fails.
 - **A refused key** (HTTP 401 or 403) fails the organization: `Qonto for organization unternehmen-b refused the login and secret key (HTTP 401)`. Qonto throttles an address after 200 refused requests in an hour; Bankbote makes one request per run and organization in that case.
@@ -162,7 +162,7 @@ The documentation does not say whether the bounds of a date filter belong to the
 |---|---|
 | 401 `authorization_header_missing`, `authorization_token_invalid` | `refused the login and secret key (HTTP 401)` |
 | 403 `forbidden` | `refused the request (HTTP 403)` |
-| 422 `search_limit_reached`, or more than 10,000 in `total_count` | the range is halved, see above |
+| 422 `search_limit_reached`, or 10,000 or more in `total_count`, or 100 or more in `total_pages` | the range is halved, see above |
 | 429 `too_many_requests` | wait and repeat within `rate-limit-wait` |
 | 503 with `Retry-After` | wait and repeat within `rate-limit-wait`; without a readable `Retry-After`, a failure |
 | other 4xx, such as 404 `not_found` for a bank account | `answered HTTP 404 not_found` |
@@ -229,3 +229,4 @@ Each item is an assumption of the code. Where a test states it, the test is name
 - **The balance check on other accounts:** that `settled_balance_cents` is set on every completed transaction, that the chain holds where transactions share a `settled_at`, and what a break looks like in real data (`QontoBalanceChainTest`). No break has been seen.
 - **Rate limits in practice**: 15 requests per second and organization are documented; Bankbote makes its requests one after another, does not count them and does not read the `x-ratelimit-*` headers. No request was limited in the observed runs.
 - **More than 10,000 transactions in one search**: the halving of the range has only run against the fake server.
+- **Whether `total_count` stops at 10,000** for a search with more transactions. The documentation does not say; this is why a count that reaches 10,000 already counts as too large and the range is halved (`QontoClientTest.aCountThatReachesTheLimitIsHalvedBecauseQontoMayStopCountingAtTenThousand`).

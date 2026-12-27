@@ -41,7 +41,7 @@ public final class QontoClient {
   /** {@code page} times {@code per_page} may not exceed this; Qonto answers HTTP 422 beyond. */
   static final int SEARCH_LIMIT = 10_000;
 
-  /** A range this short that still holds more than {@link #SEARCH_LIMIT} ends the reading. */
+  /** A range this short whose count still reaches {@link #SEARCH_LIMIT} ends the reading. */
   static final Duration SHORTEST_PIECE = Duration.ofMinutes(1);
 
   /**
@@ -195,7 +195,7 @@ public final class QontoClient {
    * to)}, oldest first.
    *
    * <p>The range is asked for one second beyond each end and paged through with 100 transactions
-   * per page; a range that holds more than the 10,000 transactions Qonto lists is halved, down to
+   * per page; a range whose count reaches the 10,000 transactions Qonto lists is halved, down to
    * one minute. Rows settled outside the range are counted, not returned; a row whose {@code
    * settled_at} cannot be read is returned, for the caller to refuse.
    *
@@ -247,8 +247,8 @@ public final class QontoClient {
   /**
    * The pending, declined and reversed transactions of a bank account that Qonto last updated in
    * {@code [from, to]}; none of them has a {@code settled_at}, so the range of {@link #settled}
-   * does not find them. They are for counting only, and more than the 10,000 Qonto lists fail the
-   * reading.
+   * does not find them. They are for counting only, and a count that reaches the 10,000 Qonto lists
+   * fails the reading.
    *
    * @param accountId the {@code id} of the bank account, a UUID
    */
@@ -313,7 +313,10 @@ public final class QontoClient {
       if (!wholeNumber(totalCount) || !wholeNumber(totalPages)) {
         throw invalid("without a readable total_count and total_pages");
       }
-      if (totalCount.intValue() > SEARCH_LIMIT || totalPages.intValue() > SEARCH_LIMIT / PER_PAGE) {
+      // Qonto does not document whether total_count stops at the limit for a larger result, so a
+      // count that reaches the limit may hide more transactions than it says.
+      if (totalCount.intValue() >= SEARCH_LIMIT
+          || totalPages.intValue() >= SEARCH_LIMIT / PER_PAGE) {
         throw tooLarge(0);
       }
       if (count >= 0 && count != totalCount.intValue()) {
@@ -456,8 +459,8 @@ public final class QontoClient {
   }
 
   /**
-   * More transactions than Qonto lists: counted by the first page, or refused with HTTP 422 {@code
-   * search_limit_reached} for a page beyond the limit.
+   * More transactions than Qonto lists: a count of a page that reaches the limit, or HTTP 422
+   * {@code search_limit_reached} for a page beyond the limit.
    */
   private QontoException tooLarge(int status) {
     return new QontoException(
