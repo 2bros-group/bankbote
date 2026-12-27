@@ -2,6 +2,7 @@ package com.encircle360.oss.bankbote.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.encircle360.oss.bankbote.account.AccountKey;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Account;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Hibiscus;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Merchant;
@@ -10,8 +11,15 @@ import com.encircle360.oss.bankbote.config.BankboteProperties.PayPal;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Qonto;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Statements;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Target;
+import com.encircle360.oss.bankbote.delivery.AccountReport;
 import com.encircle360.oss.bankbote.delivery.RunCoordinator;
+import com.encircle360.oss.bankbote.delivery.RunReport;
+import com.encircle360.oss.bankbote.delivery.UnmappedAccount;
 import com.encircle360.oss.bankbote.qonto.QontoClient;
+import com.encircle360.oss.bankbote.testing.FakeErpNext;
+import com.encircle360.oss.bankbote.testing.FakeHibiscus;
+import com.encircle360.oss.bankbote.testing.FakeHttpServer.Response;
+import com.encircle360.oss.bankbote.testing.FakeQonto;
 import com.encircle360.oss.bankbote.testing.TestCertificate;
 import java.io.IOException;
 import java.net.URI;
@@ -20,9 +28,11 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -372,6 +382,122 @@ class QontoConfigurationTest {
       assertThat(first.running()).isFalse();
       assertThat(second.running()).isFalse();
     }
+  }
+
+  @Test
+  void anIbanGivenToAnOrganizationIsNeverDeliveredFromHibiscusServerNorHeldBackByIt()
+      throws Exception {
+    String password = "master-password-of-the-test";
+    String login = "example-gmbh-1234";
+    String secretKey = "test-secret-key-Kx42";
+    String account = "018f71db-c635-78b5-b90a-ea05de98c2bf";
+    LocalDate today = LocalDate.now(ZoneId.of("Europe/Berlin"));
+    String yesterday = today.minusDays(1).toString();
+    try (FakeHibiscus hibiscus =
+            new FakeHibiscus(dir, password)
+                .account("1", A1)
+                .account("3", A3)
+                .booked("1", "101", yesterday, "-10.00")
+                .booked("3", "301", yesterday, "30.00");
+        FakeQonto qonto = new FakeQonto(dir, login, secretKey);
+        FakeErpNext erp =
+            new FakeErpNext("key-a", "secret-a")
+                .bankAccount("Qonto - A", A1, true)
+                .bankAccount("Main - A", A3, true)) {
+      qonto.account(account, A1);
+      qonto.transaction(
+          account,
+          "df346899-3595-421a-8b26-000000000001",
+          Instant.now().minus(Duration.ofDays(1)).toString(),
+          4321,
+          "credit");
+      BankboteProperties properties =
+          new BankboteProperties(
+              14,
+              null,
+              "Europe/Berlin",
+              "-",
+              Duration.ofHours(1),
+              new Hibiscus(
+                  hibiscus.server().uri(),
+                  hibiscus.certificate(),
+                  "admin",
+                  Files.writeString(dir.resolve("master-password"), password),
+                  TEN,
+                  TEN),
+              List.of(
+                  new Target(
+                      "company-a",
+                      erp.server().uri(),
+                      Files.writeString(dir.resolve("a.key"), "key-a"),
+                      Files.writeString(dir.resolve("a.secret"), "secret-a"),
+                      null,
+                      true,
+                      TEN,
+                      TEN)),
+              List.of(atQonto(A1, "company-a"), new Account(A3, "company-a")),
+              null,
+              null,
+              qonto(
+                  qonto.server().uri(),
+                  qonto.certificate(),
+                  new Organization(
+                      "company-a",
+                      Files.writeString(dir.resolve("qonto-login"), login),
+                      Files.writeString(dir.resolve("qonto-secret-key"), secretKey))));
+
+      try (RunCoordinator coordinator = new BankboteConfiguration().runCoordinator(properties)) {
+        RunReport first = run(coordinator);
+
+        assertThat(erp.transactions())
+            .extracting(doc -> doc.get("bank_account").asString())
+            .containsExactlyInAnyOrder("Qonto - A", "Main - A");
+        assertThat(erp.transactions())
+            .extracting(doc -> doc.get("description").asString())
+            .doesNotContain("SVWZ+Invoice 101");
+        assertThat(first.unmapped())
+            .containsExactly(
+                new UnmappedAccount("DE17…0001", AccountKey.Kind.IBAN, "hibiscus", "1", 1));
+        assertThat(first.successful()).isTrue();
+
+        hibiscus.booked("3", "302", today.toString(), "31.00");
+        qonto.answerOnce(
+            Response.json(401, "{\"errors\":[{\"code\":\"authorization_token_invalid\"}]}"));
+        RunReport refused = run(coordinator);
+
+        assertThat(account(refused, "DE17…0001").error())
+            .isEqualTo("the source qonto-company-a could not be read in this run");
+        assertThat(account(refused, "DE60…0003").delivered()).isEqualTo(1);
+        assertThat(account(refused, "DE60…0003").error()).isNull();
+        assertThat(erp.transactions()).hasSize(3);
+        assertThat(erp.transactions())
+            .extracting(doc -> doc.get("description").asString())
+            .doesNotContain("SVWZ+Invoice 101");
+        assertThat(refused.successful()).isFalse();
+      }
+    }
+  }
+
+  private static RunReport run(RunCoordinator coordinator) throws InterruptedException {
+    Optional<RunReport> before = coordinator.lastReport();
+    coordinator.requestRun();
+    long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+    while (System.nanoTime() < deadline) {
+      Optional<RunReport> report = coordinator.lastReport();
+      if (report.isPresent() && !report.equals(before) && !coordinator.running()) {
+        return report.get();
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("no run ended");
+  }
+
+  private static AccountReport account(RunReport report, String masked) {
+    return report.targets().stream()
+        .flatMap(target -> target.accounts().stream())
+        .filter(account -> account.account().equals(masked))
+        .findFirst()
+        .orElseThrow();
   }
 
   private static BankboteProperties bind(Map<String, Object> environment) {
