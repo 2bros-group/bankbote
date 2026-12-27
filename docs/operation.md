@@ -297,6 +297,31 @@ What is already in ERPNext is skipped, so the backfill can be repeated safely. A
 
 When the backfill is done, remove the key from the configuration. Otherwise every restart backfills the whole period again, harmless but slow. The Hibiscus Server returns at most 9999 days, PayPal three years; the PayPal source cuts off an earlier start there and says so in the report. A balance check with `differs` does not keep the backfill open.
 
+## Earliest date
+
+An installation that goes productive on a fixed day and must not receive older transactions sets that day:
+
+```yaml
+bankbote:
+  earliest-date: 2027-01-01
+```
+
+A transaction booked before this day is never delivered: not by a regular run whose window of `lookback-days` reaches back across the day, not by a [backfill](#backfill) from an earlier day, and from no source. The booking date is the one that would stand in `date` of the Bank Transaction, in `bankbote.time-zone`. Without the key, nothing changes.
+
+The bound holds on each transaction, after the source has answered, and does not change what a run asks the sources for: a run still reads its whole window, so the `run from` of the log, the counters of the source and the balance check of [PayPal](#paypal) are the same with and without it. What was left out appears as a count per account, in the log and, as `beforeEarliestDate`, in the health output, and only when there is something to count:
+
+```text
+target unternehmen-a account DE17…0001: found 9, delivered 3, existing 0, pending 1, failed 0, with bank id 2, before earliest date 5
+```
+
+`found` still counts everything the source holds in the window; `before earliest date` is the part of it that was booked too early. Such transactions make no run unsuccessful and keep no backfill open. No date, amount or text of a single transaction is logged.
+
+- **Pending transactions** have no booking date yet; they are counted as `pending` as always and are delivered once they are booked, if that day is not before the earliest date.
+- **A day in the future** is allowed: until then, every booked transaction is counted as too early and nothing is delivered.
+- **Changing the day later.** Moving it back delivers the older transactions with the next run whose window reaches them; use `backfill-from` to reach further. Moving it forward removes nothing from ERPNext: Bankbote never changes or cancels what it delivered.
+- **Electronic statements** are documents, not transactions, and are delivered as before.
+- **One day for all accounts.** There is no earliest date per account or per target.
+
 ## Health and log
 
 `GET http://127.0.0.1:8089/actuator/health` shows the last run under `components.delivery`:
@@ -330,7 +355,7 @@ When the backfill is done, remove the key from the configuration. Otherwise ever
 }
 ```
 
-`delivery` is `DOWN` if the last run had an error, otherwise `UP`; the overall status follows it. `sources` names each source of the run with the number of its accounts and, if it could not be read, the error; `sourceError` sums it up: with one source as its message, as before, with several sources each with its name in front. `note` appears for a target only if it does not store all [structured bank data](#structured-bank-data); it does not make the target `DOWN`. An account with an IBAN appears with `iban`, an account with an account number instead of an IBAN with `account`, for example `"account": "WALLET:AB…MN:EUR"`, both masked, see [Architecture](architecture.md#account-keys); an unmapped account also names its source (`source`). As long as a [backfill](#backfill) is pending, `"backfillFrom": "2026-01-01"` with the day from `bankbote.backfill-from` appears next to `running`; without a backfill, and as soon as it is done, the entry is absent. This endpoint with all details can only be reached on `127.0.0.1:8089`, that is from within the namespace, in Kubernetes for example with `kubectl port-forward`.
+`delivery` is `DOWN` if the last run had an error, otherwise `UP`; the overall status follows it. `sources` names each source of the run with the number of its accounts and, if it could not be read, the error; `sourceError` sums it up: with one source as its message, as before, with several sources each with its name in front. `note` appears for a target only if it does not store all [structured bank data](#structured-bank-data); it does not make the target `DOWN`. An account with an IBAN appears with `iban`, an account with an account number instead of an IBAN with `account`, for example `"account": "WALLET:AB…MN:EUR"`, both masked, see [Architecture](architecture.md#account-keys); an unmapped account also names its source (`source`). An account of which transactions were left out because of the [earliest date](#earliest-date) carries their number as `beforeEarliestDate`. As long as a [backfill](#backfill) is pending, `"backfillFrom": "2026-01-01"` with the day from `bankbote.backfill-from` appears next to `running`; without a backfill, and as soon as it is done, the entry is absent. This endpoint with all details can only be reached on `127.0.0.1:8089`, that is from within the namespace, in Kubernetes for example with `kubectl port-forward`.
 
 ### Probes
 

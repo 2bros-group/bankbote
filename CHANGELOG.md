@@ -2,6 +2,12 @@
 
 All notable changes to Bankbote are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Each release gets a section `## [X.Y.Z] - YYYY-MM-DD`; the Release workflow copies it into the release notes.
 
+## [Unreleased]
+
+### Added
+
+- **An earliest booking date for all sources.** `bankbote.earliest-date`, an ISO date such as `2027-01-01`, names the first booking date that is delivered at all. A transaction booked before it is never delivered, from any source, whatever `lookback-days` and `backfill-from` say; the report, the log (`before earliest date 5`) and the health output (`beforeEarliestDate`) count it per account. The runs read the same window as before, so the counters of the sources and the balance check of PayPal do not change; pending transactions and statements are not affected, and the day may lie in the future. Without the key, nothing changes. Details: [Configuration](docs/configuration.md), [Operation](docs/operation.md#earliest-date).
+
 ## [0.14.1] - 2026-12-11
 
 ### Added
