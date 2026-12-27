@@ -5,12 +5,16 @@ import com.encircle360.oss.bankbote.account.Iban;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Account;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Hibiscus;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Merchant;
+import com.encircle360.oss.bankbote.config.BankboteProperties.Organization;
 import com.encircle360.oss.bankbote.config.BankboteProperties.PayPal;
+import com.encircle360.oss.bankbote.config.BankboteProperties.Qonto;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Statements;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Target;
 import com.encircle360.oss.bankbote.delivery.StatementMode;
 import com.encircle360.oss.bankbote.paypal.PayPalClient;
 import com.encircle360.oss.bankbote.paypal.PayPalSource;
+import com.encircle360.oss.bankbote.qonto.QontoClient;
+import com.encircle360.oss.bankbote.qonto.QontoSource;
 import com.encircle360.oss.bankbote.secret.Secret;
 import com.encircle360.oss.bankbote.secret.SecretFileException;
 import com.encircle360.oss.bankbote.tls.TlsConfigurationException;
@@ -70,6 +74,9 @@ public final class ConfigurationCheck {
     accounts(properties, targetNames, problems);
     if (properties.paypal() != null) {
       merchantsWithoutAccount(properties.paypal(), properties.accounts(), problems);
+    }
+    if (properties.qonto() != null) {
+      organizationsWithoutAccount(properties.qonto(), properties.accounts(), problems);
     }
     if (properties.statements() != null) {
       if (properties.hibiscus() == null) {
@@ -154,8 +161,8 @@ public final class ConfigurationCheck {
   }
 
   /**
-   * Each configured source by its own rules, and at least one source. Hibiscus Server is the only
-   * source of the configuration so far, which is why its absence is named.
+   * Each configured source by its own rules, and at least one source. Hibiscus Server is the source
+   * Bankbote began with, which is why its absence is named.
    */
   private static void sources(BankboteProperties properties, List<String> problems) {
     int configured = 0;
@@ -167,8 +174,68 @@ public final class ConfigurationCheck {
       paypal(properties.paypal(), problems);
       configured++;
     }
+    if (properties.qonto() != null) {
+      qonto(properties.qonto(), problems);
+      configured++;
+    }
     if (configured == 0) {
       problems.add("bankbote.hibiscus is missing");
+    }
+  }
+
+  private static void qonto(Qonto qonto, List<String> problems) {
+    String prefix = "bankbote.qonto";
+    URI url = qonto.url();
+    url(prefix + ".url", url, false, "must use https", problems);
+    if (url != null) {
+      String path = Objects.toString(url.getRawPath(), "");
+      if (!path.isEmpty() && !path.equals("/")) {
+        problems.add(prefix + ".url must not carry a path");
+      }
+      if (qonto.certificateAuthorities() == null && !QontoClient.isQontoHost(url)) {
+        problems.add(
+            prefix
+                + ".url must be "
+                + QontoClient.PRODUCTION
+                + " unless "
+                + prefix
+                + ".certificate-authorities is set");
+      }
+    }
+    if (qonto.certificateAuthorities() != null) {
+      check(
+          prefix + ".certificate-authorities",
+          () -> TlsContexts.trustingAuthorities(qonto.certificateAuthorities()),
+          problems);
+    }
+    if (qonto.organizations().isEmpty()) {
+      problems.add(prefix + ".organizations is empty");
+    }
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    for (int i = 0; i < qonto.organizations().size(); i++) {
+      Organization organization = qonto.organizations().get(i);
+      String key = prefix + ".organizations[" + i + "]";
+      if (organization.name() != null && TARGET_NAME.matcher(organization.name()).matches()) {
+        counts.merge(organization.name(), 1, Integer::sum);
+      } else {
+        problems.add(key + ".name must be 1 to 63 lowercase letters, digits or dashes");
+      }
+      secret(key + ".login-file", organization.loginFile(), problems);
+      secret(key + ".secret-key-file", organization.secretKeyFile(), problems);
+    }
+    counts.forEach((name, count) -> {
+      if (count > 1) {
+        problems.add(prefix + ".organizations: the name " + name + " is used " + count + " times");
+      }
+    });
+    positive(prefix + ".connect-timeout", qonto.connectTimeout(), problems);
+    positive(prefix + ".request-timeout", qonto.requestTimeout(), problems);
+    if (qonto.rateLimitWait() == null || qonto.rateLimitWait().isNegative()) {
+      problems.add(prefix + ".rate-limit-wait must not be negative");
+    }
+    if (QontoSource.BalanceCheck.parse(qonto.balanceCheck()).isEmpty()) {
+      problems.add(
+          prefix + ".balance-check is none of enforce, report and off: " + qonto.balanceCheck());
     }
   }
 
@@ -254,6 +321,23 @@ public final class ConfigurationCheck {
       return Currency.getInstance(code).getDefaultFractionDigits() >= 0;
     } catch (IllegalArgumentException e) {
       return false;
+    }
+  }
+
+  private static void organizationsWithoutAccount(
+      Qonto qonto, List<Account> accounts, List<String> problems) {
+    Set<String> routed = new HashSet<>();
+    accounts.forEach(account -> routed.add(account.qonto()));
+    for (int i = 0; i < qonto.organizations().size(); i++) {
+      String name = qonto.organizations().get(i).name();
+      if (name != null && TARGET_NAME.matcher(name).matches() && !routed.contains(name)) {
+        problems.add(
+            "bankbote.qonto.organizations["
+                + i
+                + "] ("
+                + name
+                + ") has no account in bankbote.accounts");
+      }
     }
   }
 
@@ -379,6 +463,10 @@ public final class ConfigurationCheck {
     if (properties.paypal() != null) {
       properties.paypal().merchants().forEach(merchant -> merchants.add(merchant.merchantId()));
     }
+    Set<String> organizations = new HashSet<>();
+    if (properties.qonto() != null) {
+      properties.qonto().organizations().forEach(o -> organizations.add(o.name()));
+    }
     Map<AccountKey, Integer> counts = new LinkedHashMap<>();
     for (int i = 0; i < accounts.size(); i++) {
       Account account = accounts.get(i);
@@ -395,7 +483,22 @@ public final class ConfigurationCheck {
         if (account.currency() != null) {
           problems.add(prefix + ".currency belongs to a PayPal account only");
         }
-        if (properties.hibiscus() == null && properties.paypal() != null) {
+        if (account.qonto() != null) {
+          if (!organizations.contains(account.qonto())) {
+            problems.add(
+                prefix
+                    + " ("
+                    + iban.masked()
+                    + ") names an organization that bankbote.qonto.organizations does not"
+                    + " configure");
+          }
+        } else if (properties.hibiscus() == null && properties.qonto() != null) {
+          problems.add(
+              prefix
+                  + " ("
+                  + iban.masked()
+                  + ") is an account with IBAN and without qonto, which needs bankbote.hibiscus");
+        } else if (properties.hibiscus() == null && properties.paypal() != null) {
           problems.add(
               prefix
                   + " ("
@@ -407,6 +510,9 @@ public final class ConfigurationCheck {
         if (account.iban() != null) {
           problems.add(prefix + " has both iban and paypal; an account has exactly one");
           continue;
+        }
+        if (account.qonto() != null) {
+          problems.add(prefix + ".qonto belongs to an account with IBAN only");
         }
         if (!validMerchantId(account.paypal())) {
           problems.add(prefix + ".paypal" + MERCHANT_ID);
