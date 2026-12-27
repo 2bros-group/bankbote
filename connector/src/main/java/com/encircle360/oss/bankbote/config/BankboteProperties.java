@@ -26,6 +26,8 @@ import org.springframework.util.unit.DataSize;
  * @param accounts which account goes to which target
  * @param statements the electronic statements, or null when none are delivered
  * @param paypal the PayPal business accounts, or null when there are none
+ * @param earliestDate the first booking date that is delivered at all, or null when every booking
+ *     date is delivered
  */
 @ConfigurationProperties("bankbote")
 public record BankboteProperties(
@@ -38,12 +40,39 @@ public record BankboteProperties(
     List<Target> targets,
     List<Account> accounts,
     Statements statements,
-    PayPal paypal) {
+    PayPal paypal,
+    LocalDate earliestDate) {
 
   @ConstructorBinding
   public BankboteProperties {
     targets = targets == null ? List.of() : List.copyOf(targets);
     accounts = accounts == null ? List.of() : List.copyOf(accounts);
+  }
+
+  /** The configuration without an earliest date. */
+  public BankboteProperties(
+      int lookbackDays,
+      LocalDate backfillFrom,
+      String timeZone,
+      String schedule,
+      Duration notifyDelay,
+      Hibiscus hibiscus,
+      List<Target> targets,
+      List<Account> accounts,
+      Statements statements,
+      PayPal paypal) {
+    this(
+        lookbackDays,
+        backfillFrom,
+        timeZone,
+        schedule,
+        notifyDelay,
+        hibiscus,
+        targets,
+        accounts,
+        statements,
+        paypal,
+        null);
   }
 
   /** The configuration without PayPal. */

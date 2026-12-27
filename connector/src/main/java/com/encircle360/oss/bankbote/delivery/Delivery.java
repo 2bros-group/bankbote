@@ -120,6 +120,7 @@ public final class Delivery {
   private final List<ErpNextClient> targets;
   private final Clock clock;
   private final Statements statements;
+  private final LocalDate earliestDate;
 
   /** A delivery from Hibiscus Server alone, without statements. */
   public Delivery(
@@ -157,6 +158,22 @@ public final class Delivery {
       List<ErpNextClient> targets,
       Clock clock,
       Statements statements) {
+    this(sources, routes, targets, clock, statements, null);
+  }
+
+  /**
+   * @param sources the sources in the order the reports give them, each with its own name
+   * @param statements where statements come from and go to, or null when they are not delivered
+   * @param earliestDate the first booking date that is delivered at all, whatever a run asks for
+   *     and whatever a source returns, or null when every booking date is delivered
+   */
+  public Delivery(
+      List<Source> sources,
+      List<Route> routes,
+      List<ErpNextClient> targets,
+      Clock clock,
+      Statements statements,
+      LocalDate earliestDate) {
     if (sources.isEmpty()) {
       throw new IllegalArgumentException("a delivery needs at least one source");
     }
@@ -171,9 +188,13 @@ public final class Delivery {
     this.targets = List.copyOf(targets);
     this.clock = clock;
     this.statements = statements;
+    this.earliestDate = earliestDate;
   }
 
-  /** Delivers what is missing of the transactions booked on {@code from} or later. */
+  /**
+   * Delivers what is missing of the transactions booked on {@code from} or later, and none booked
+   * before the earliest date of this delivery.
+   */
   public RunReport run(LocalDate from) {
     Instant startedAt = clock.instant();
     List<SourceReport> read = new ArrayList<>();
@@ -656,12 +677,20 @@ public final class Delivery {
       if (!entries.unreadable().isEmpty()) {
         tally.error = entries.unreadable().size() + " transaction(s) cannot be read at the source";
       }
-      List<SourceTransaction> booked =
+      List<SourceTransaction> all =
           entries.transactions().stream()
               .filter(transaction -> !transaction.pending())
               .sorted(BOOKING_ORDER)
               .toList();
-      tally.pending = entries.transactions().size() - booked.size();
+      tally.pending = entries.transactions().size() - all.size();
+      // The one place every booked transaction of every source passes before it is identified and
+      // delivered: what was booked before the earliest date goes no further, only its count does.
+      List<SourceTransaction> booked =
+          all.stream()
+              .filter(transaction ->
+                  earliestDate == null || !transaction.bookingDate().isBefore(earliestDate))
+              .toList();
+      tally.beforeEarliestDate = all.size() - booked.size();
       if (!booked.isEmpty()) {
         TransactionIds.Assignment ids = TransactionIds.assign(key, booked);
         tally.withBankId = ids.withBankId();
@@ -880,6 +909,7 @@ public final class Delivery {
     private int withBankId;
     private String error;
     private SourceDetails details;
+    private int beforeEarliestDate;
 
     Tally(AccountKey key) {
       this.key = key;
@@ -902,7 +932,8 @@ public final class Delivery {
           withBankId,
           error,
           null,
-          details);
+          details,
+          beforeEarliestDate);
     }
   }
 }
