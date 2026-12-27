@@ -330,13 +330,13 @@ bankbote:
 
 A transaction booked before this day is never delivered: not by a regular run whose window of `lookback-days` reaches back across the day, not by a [backfill](#backfill) from an earlier day, and from no source. The booking date is the one that would stand in `date` of the Bank Transaction, in `bankbote.time-zone`. Without the key, nothing changes.
 
-The bound holds on each transaction, after the source has answered, and does not change what a run asks the sources for: a run still reads its whole window, so the `run from` of the log, the counters of the source and the balance check of [PayPal](#paypal) are the same with and without it. What was left out appears as a count per account, in the log and, as `beforeEarliestDate`, in the health output, and only when there is something to count:
+The bound holds on each transaction, after the source has answered, and does not change what a run asks the sources for: a run still reads its whole window, so the `run from` of the log, the counters of the source and the balance checks of [PayPal](#paypal) and [Qonto](#qonto) are the same with and without it. What was left out appears as a count per account, in the log and, as `beforeEarliestDate`, in the health output, and only when there is something to count:
 
 ```text
 target unternehmen-a account DE17…0001: found 9, delivered 3, existing 0, pending 1, failed 0, with bank id 2, before earliest date 5
 ```
 
-`found` still counts everything the source holds in the window; `before earliest date` is the part of it that was booked too early. Such transactions make no run unsuccessful and keep no backfill open. No date, amount or text of a single transaction is logged.
+`found` still counts everything the source holds in the window; `before earliest date` is the part of it that was booked too early. Such transactions make no run unsuccessful and keep no backfill open. A transaction the source cannot read has no date Bankbote could compare: it still counts as `failed`, makes the run unsuccessful and keeps a backfill open, whatever its real booking date. No date, amount or text of a single transaction is logged.
 
 - **Pending transactions** have no booking date yet; they are counted as `pending` as always and are delivered once they are booked, if that day is not before the earliest date.
 - **A day in the future** is allowed: until then, every booked transaction is counted as too early and nothing is delivered.

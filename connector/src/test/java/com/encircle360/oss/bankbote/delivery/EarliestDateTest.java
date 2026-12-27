@@ -209,6 +209,25 @@ class EarliestDateTest {
     }
   }
 
+  @Test
+  void aTransactionTheSourceCannotReadCountsAsFailedWhateverItsBookingDate() throws Exception {
+    wallet.unreadable("m1", "24");
+    try (FakeErpNext erp = erp()) {
+      RunReport report = run(erp, LocalDate.of(2027, 1, 1));
+
+      assertThat(erp.transactions()).isEmpty();
+      assertThat(account(report))
+          .extracting(
+              AccountReport::found,
+              AccountReport::failed,
+              AccountReport::beforeEarliestDate,
+              AccountReport::error)
+          .containsExactly(6, 1, 4, "1 transaction(s) cannot be read at the source");
+      assertThat(report.successful()).isFalse();
+      assertThat(report.transactionsSuccessful()).isFalse();
+    }
+  }
+
   private static List<String> ids(FakeErpNext erp) {
     return erp.transactions().stream().map(doc -> doc.get("transaction_id").asString()).toList();
   }
