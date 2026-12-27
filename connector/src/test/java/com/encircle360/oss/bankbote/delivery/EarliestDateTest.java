@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.encircle360.oss.bankbote.account.AccountKey;
 import com.encircle360.oss.bankbote.account.AccountNumber;
+import com.encircle360.oss.bankbote.account.Iban;
 import com.encircle360.oss.bankbote.erpnext.ErpNextClient;
 import com.encircle360.oss.bankbote.secret.Secret;
 import com.encircle360.oss.bankbote.source.SourceDetails;
 import com.encircle360.oss.bankbote.source.SourceDetails.Balance;
+import com.encircle360.oss.bankbote.source.TransactionSource;
 import com.encircle360.oss.bankbote.testing.FakeErpNext;
 import com.encircle360.oss.bankbote.testing.FakeSource;
 import com.encircle360.oss.bankbote.tls.TlsContexts;
@@ -33,6 +35,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class EarliestDateTest {
 
   static final String W1 = "WALLET:ABCDEFGHJKLMN:EUR";
+  static final String A1 = "DE17123456780000000001";
   static final LocalDate FROM = LocalDate.of(2026, 11, 13);
   private static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-11-27T09:00:00Z"), ZoneId.of("Europe/Berlin"));
@@ -48,6 +51,12 @@ class EarliestDateTest {
           .pending("m1", "23");
 
   private RunReport run(FakeErpNext erp, LocalDate earliestDate) throws Exception {
+    return run(erp, earliestDate, wallet, AccountNumber.parse(W1));
+  }
+
+  private RunReport run(
+      FakeErpNext erp, LocalDate earliestDate, TransactionSource source, AccountKey key)
+      throws Exception {
     ErpNextClient client =
         new ErpNextClient(
             "b",
@@ -59,8 +68,8 @@ class EarliestDateTest {
             Duration.ofSeconds(5));
     RunReport report =
         new Delivery(
-                List.of(new Delivery.Source("wallet", wallet)),
-                List.of(new Route(AccountNumber.parse(W1), "b")),
+                List.of(new Delivery.Source("wallet", source)),
+                List.of(new Route(key, "b")),
                 List.of(client),
                 CLOCK,
                 null,
@@ -152,6 +161,56 @@ class EarliestDateTest {
           .contains("with bank id 0, before earliest date 3; denied 1,")
           .contains("balance matches");
     }
+  }
+
+  @Test
+  void theRunningNumbersOfAnAccountWithIbanStayTheSameWhenTheEarliestDateIsRemovedLater()
+      throws Exception {
+    FakeSource bank = new FakeSource().account("1", A1);
+    for (String date : List.of("2026-11-20", "2026-11-21")) {
+      String day = date.substring(8);
+      bank.booked("1", FakeSource.transaction(day + "1", date, "-4.50", "Card", ""))
+          .booked("1", FakeSource.transaction(day + "2", date, "-4.50", "Card", ""))
+          .bookedWithBankId("1", day + "3", date, "12.00", "BANK-TX-" + day);
+    }
+    Iban iban = Iban.parse(A1);
+    String before =
+        TransactionIds.key(iban, FakeSource.transaction("1", "2026-11-20", "-4.50", "Card", ""));
+    String on =
+        TransactionIds.key(iban, FakeSource.transaction("1", "2026-11-21", "-4.50", "Card", ""));
+    try (FakeErpNext erp = new FakeErpNext("key-b", "secret-b").bankAccount("Main - B", A1, true)) {
+      RunReport bounded = run(erp, LocalDate.of(2026, 11, 21), bank, iban);
+      List<String> deliveredFirst = ids(erp);
+
+      assertThat(erp.transactions())
+          .extracting(doc -> doc.get("date").asString())
+          .containsOnly("2026-11-21")
+          .hasSize(3);
+      assertThat(deliveredFirst).contains(on + "-1", on + "-2");
+      assertThat(account(bounded).beforeEarliestDate()).isEqualTo(3);
+
+      RunReport unbounded = run(erp, null, bank, iban);
+
+      assertThat(account(unbounded))
+          .extracting(
+              AccountReport::found,
+              AccountReport::delivered,
+              AccountReport::existing,
+              AccountReport::failed,
+              AccountReport::beforeEarliestDate)
+          .containsExactly(6, 3, 3, 0, 0);
+      assertThat(ids(erp)).hasSize(6).doesNotHaveDuplicates().containsAll(deliveredFirst);
+      assertThat(ids(erp)).contains(before + "-1", before + "-2");
+      assertThat(ids(erp).stream().filter(id -> id.startsWith("b1-r-"))).hasSize(2);
+      assertThat(erp.transactions())
+          .extracting(doc -> doc.get("date").asString())
+          .containsExactlyInAnyOrder(
+              "2026-11-20", "2026-11-20", "2026-11-20", "2026-11-21", "2026-11-21", "2026-11-21");
+    }
+  }
+
+  private static List<String> ids(FakeErpNext erp) {
+    return erp.transactions().stream().map(doc -> doc.get("transaction_id").asString()).toList();
   }
 
   @Test

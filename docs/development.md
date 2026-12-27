@@ -72,6 +72,7 @@ The tests run on the JVM and only against servers on `127.0.0.1` that they start
 | `SeveralSourcesTest`, `SourceDetailsTest` | several sources in one run, one account in two sources, account numbers instead of IBAN, what a source says about an account |
 | `TransactionIdsTest` | the `transaction_id`: the examples from [Architecture](architecture.md#examples), normalisation, placeholders, sequence numbers, a rebuilt source |
 | `DeliveryTest` | tenant separation with two and three targets, failed and slow targets and targets that reject the key, idempotency also after a rebuilt source, identical transactions of one day, drafts, mapping of bank accounts, pending and unreadable transactions |
+| `EarliestDateTest` | the earliest date: what was booked before it is only counted, a second run, without a date, a date in the future, what the source says about the account stays, the running numbers of an account with an IBAN when the date is removed later |
 | `RunCoordinatorTest` | one run at a time, merging requests, backfill until a run without errors, waiting time of the notification |
 | `ConfigurationCheckTest`, `StartupFailureTest`, `BankboteConfigurationTest` | every configuration rule and the start with a wrong mapping; the earliest date in the runs of the service built from the configuration |
 | `BankboteServiceTest` | the whole service against `FakeHibiscus` and three `FakeErpNext`, with notification, health and log without secrets and personal data, without statements |
