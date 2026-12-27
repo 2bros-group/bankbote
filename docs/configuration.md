@@ -107,7 +107,7 @@ At least one target is required.
 
 ## Qonto
 
-One organization (`organizations[n]`) per organization at Qonto; each is a source of its own, called `qonto-<name>`, whose bank accounts are the accounts under `bankbote.accounts` that name it with `qonto`. What Qonto delivers and how it arrives in ERPNext: [Qonto](qonto.md). **The source has never run against a real Qonto account.**
+One organization (`organizations[n]`) per organization at Qonto; each is a source of its own, called `qonto-<name>`, whose bank accounts are the accounts under `bankbote.accounts` that name it with `qonto`. What Qonto delivers and how it arrives in ERPNext: [Qonto](qonto.md). The source has run against one real Qonto organization so far, see [Qonto](qonto.md#observed-in-a-real-organization).
 
 | Key | Default | Meaning and check |
 |---|---|---|
