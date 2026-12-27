@@ -3,7 +3,6 @@ package com.encircle360.oss.bankbote.qonto;
 import com.encircle360.oss.bankbote.source.SourceDetails.Balance;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,11 +17,17 @@ import java.util.stream.Collectors;
  *
  * <p>The first transaction of the window has none before it and is the start of the chain, not a
  * comparison. Transactions settled at the same instant have no order among themselves; they are
- * compared as a group, which holds when the balances before and after its transactions can form one
- * chain from the balance before the group. A group is never a break only because of the order in
- * which Qonto listed it. After a break, the chain starts again at the next single transaction.
+ * compared as a group, which holds when all of its transactions, in some order, form one connected
+ * chain that starts at the balance before the group. Transactions that only cancel each other out
+ * without joining that chain are a break, and so is a transaction of amount zero whose balance is
+ * not the one before it. A group is never a break only because of the order in which Qonto listed
+ * it. A group at the very start of the window is compared within itself. After a break, the chain
+ * starts again at the next single transaction.
  */
 final class QontoBalanceChain {
+
+  /** Whether the transactions of a group form one chain, and the balance at its end if known. */
+  private record Link(boolean holds, BigDecimal end) {}
 
   private QontoBalanceChain() {}
 
@@ -49,29 +54,70 @@ final class QontoBalanceChain {
         balance = single;
         continue;
       }
-      // Every balance a transaction of the group leaves counts one up, every balance one starts
-      // from counts one down, and so does nothing for the balance before the group, which counts
-      // one up. In a chain all cancel out except its end.
-      Map<BigDecimal, Integer> open = new HashMap<>();
-      if (balance != null) {
-        open.merge(balance, 1, Integer::sum);
-      }
-      for (QontoTransaction transaction : group) {
-        open.merge(transaction.settledBalance().subtract(transaction.amount()), -1, Integer::sum);
-        open.merge(transaction.settledBalance(), 1, Integer::sum);
-      }
-      List<BigDecimal> ends =
-          open.entrySet().stream()
-              .filter(entry -> entry.getValue() > 0)
-              .flatMap(entry -> Collections.nCopies(entry.getValue(), entry.getKey()).stream())
-              .toList();
+      Link link = link(group, balance);
       compared = true;
-      broken |= ends.size() > 1;
-      balance = ends.size() == 1 ? ends.getFirst() : single;
+      broken |= !link.holds();
+      balance = link.holds() ? link.end() : single;
     }
     if (broken) {
       return Balance.DIFFERS;
     }
     return compared ? Balance.MATCHES : Balance.NOT_CHECKED;
+  }
+
+  /**
+   * Each transaction leads from the balance before it to the balance after it. They form one chain
+   * from {@code before}, or from an unknown start when it is null, when every balance is left as
+   * often as it is reached, except the start, left once more, and the end, reached once more, and
+   * when the transactions and {@code before} are all connected. The end is unknown when a chain
+   * from an unknown start returns to it.
+   */
+  private static Link link(List<QontoTransaction> group, BigDecimal before) {
+    Map<BigDecimal, Integer> surplus = new HashMap<>();
+    Map<BigDecimal, BigDecimal> connected = new HashMap<>();
+    if (before != null) {
+      root(connected, before);
+    }
+    for (QontoTransaction transaction : group) {
+      BigDecimal after = transaction.settledBalance();
+      BigDecimal from = after.subtract(transaction.amount());
+      surplus.merge(from, 1, Integer::sum);
+      surplus.merge(after, -1, Integer::sum);
+      connected.put(root(connected, from), root(connected, after));
+    }
+    BigDecimal start = null;
+    BigDecimal end = null;
+    boolean holds = true;
+    for (Map.Entry<BigDecimal, Integer> entry : surplus.entrySet()) {
+      int value = entry.getValue();
+      if (value == 1 && start == null) {
+        start = entry.getKey();
+      } else if (value == -1 && end == null) {
+        end = entry.getKey();
+      } else if (value != 0) {
+        holds = false;
+      }
+    }
+    if (before != null && start != null && !start.equals(before)) {
+      holds = false;
+    }
+    long parts =
+        List.copyOf(connected.keySet()).stream()
+            .map(balance -> root(connected, balance))
+            .distinct()
+            .count();
+    if (parts > 1) {
+      holds = false;
+    }
+    return new Link(holds, end == null ? before : end);
+  }
+
+  /** The balance that stands for all balances connected so far with this one. */
+  private static BigDecimal root(Map<BigDecimal, BigDecimal> connected, BigDecimal balance) {
+    BigDecimal root = balance;
+    while (!connected.computeIfAbsent(root, key -> key).equals(root)) {
+      root = connected.get(root);
+    }
+    return root;
   }
 }
