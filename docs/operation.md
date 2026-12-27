@@ -294,10 +294,10 @@ The Qonto transactions come with every run: after startup, by schedule and after
 
 ```text
 source qonto-unternehmen-b: 1 account(s)
-target unternehmen-b account DE87…0002: found 6, delivered 5, existing 0, pending 1, failed 0, with bank id 0; denied 0, holds 0, releases 0, unresolved releases 0, outside window 0, balance not checked
+target unternehmen-b account DE87…0002: found 6, delivered 5, existing 0, pending 1, failed 0, with bank id 0; denied 0, holds 0, releases 0, unresolved releases 0, outside window 0, balance matches
 ```
 
-`pending` counts the transactions Qonto has not completed, `denied` the declined ones, `outside window` what Qonto listed for the range asked for but settled outside it; `releases` counts the transactions Qonto reversed, which are never delivered; holds and the balance check belong to PayPal and stay zero and `not checked`. A transaction that Qonto reverses after Bankbote delivered it is not noticed, see [Qonto](qonto.md#what-is-delivered-and-what-is-not).
+`pending` counts the transactions Qonto has not completed, `denied` the declined ones, `outside window` what Qonto listed for the range asked for but settled outside it; `releases` counts the transactions Qonto reversed, which are never delivered; holds belong to PayPal and stay zero. `balance` is the result of the [balance check](qonto.md#balance-check) along the completed transactions of the window: `matches`, `differs` or `not checked`; `differs` makes the run unsuccessful unless `bankbote.qonto.balance-check` is `report`. A transaction that Qonto reverses after Bankbote delivered it shows only there, see [Qonto](qonto.md#what-is-delivered-and-what-is-not).
 
 If Qonto fails or refuses the key of an organization, only the accounts of this organization get nothing in that run, see [A source fails](#a-source-fails); the message names the organization by its configured name, the HTTP status and Qonto's error code. An account that the organization does not list fails with `the source qonto-unternehmen-b has no account with this IBAN`.
 

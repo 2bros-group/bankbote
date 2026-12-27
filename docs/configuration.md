@@ -119,6 +119,7 @@ One organization (`organizations[n]`) per organization at Qonto; each is a sourc
 | `bankbote.qonto.connect-timeout` | `10s` | timeout for establishing the connection, positive |
 | `bankbote.qonto.request-timeout` | `60s` | timeout for a response, positive |
 | `bankbote.qonto.rate-limit-wait` | `60s` | how long a call waits for Qonto in total on HTTP 429 and on HTTP 503 with `Retry-After`, not negative; after that, the call fails for this run |
+| `bankbote.qonto.balance-check` | `enforce` | balance check, see [Qonto](qonto.md#balance-check): `enforce` (a break in the balances makes the run unsuccessful), `report` (only in the report) or `off`. Everything is delivered in every mode |
 
 `bankbote.qonto` without an organization prevents the start (`bankbote.qonto.organizations is empty`), and so does an organization that no account under `bankbote.accounts` names with `qonto` (`bankbote.qonto.organizations[1] (unternehmen-b) has no account in bankbote.accounts`). The organizations are a list like the targets and come as a whole either from the file or from environment variables:
 

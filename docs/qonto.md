@@ -75,9 +75,40 @@ The fixed `transaction_id` uses the UTC day of `created_at`, not the booking dat
 
 Qonto's documentation describes `reversed` as "a transaction that has been reversed after being completed" and says that `settled_at` "can be `null`" for transactions that are not completed, "(i.e. `pending`, `reversed` and `declined`)" ([List transactions](https://docs.qonto.com/api-reference/business-api/transactions-statements/transactions/list-transactions), retrieved 2026-12-27). It does not say whether a reversal also produces a row of its own. In the one real organization observed, every reversed row was a card payment that had never been booked, see [Observed in a real organization](#observed-in-a-real-organization); this is why a reversed row is counted beside the holds and releases and nothing more.
 
-**What Bankbote does not notice:** a transaction that was completed, delivered by Bankbote and reversed by Qonto afterwards. Read by the documentation's wording, that can happen; no real data has shown it. Bankbote never changes or cancels a Bank Transaction it delivered, so that Bank Transaction would stay in ERPNext. It would show in the bank reconciliation as a difference between the balance in ERPNext and the balance at Qonto, and a person would have to cancel it there. A check that would detect exactly this is described under [Not built](#not-built).
+**What Bankbote notices only through the balance check:** a transaction that was completed, delivered by Bankbote and reversed by Qonto afterwards. Read by the documentation's wording, that can happen; no real data has shown it. Bankbote never changes or cancels a Bank Transaction it delivered, so that Bank Transaction would stay in ERPNext. It would show in the bank reconciliation as a difference between the balance in ERPNext and the balance at Qonto, and a person would have to cancel it there. The [balance check](#balance-check) reports it as `balance differs` for as long as the place lies in the window, without saying which transaction it is.
 
 A transaction that cannot be read safely is never delivered and counts as `failed`: no `id` that is a UUID, another `bank_account_id` than the account asked for, no readable `settled_at` or `created_at`, `amount_cents` that is not a whole number of zero or more, a `side` that is neither `credit` nor `debit`, or another currency than the account. The log names it by its position in the answer and the reason, never by an id or a content.
+
+## Balance check
+
+Qonto gives every completed transaction the balance of the account after it, `settled_balance_cents`. For each account, Bankbote compares these balances along the completed transactions of the window, in the order of `settled_at`:
+
+```text
+settled_balance_cents of the transaction before
+  + amount_cents of the transaction (credit) or - amount_cents (debit)
+  = settled_balance_cents of the transaction ?
+```
+
+The result appears per account in the report, the log and the health output as `balance`:
+
+- `matches`: every comparison held.
+- `differs`: at least one did not. With `bankbote.qonto.balance-check: enforce` (the default), the run is then not successful (health `DOWN`), but keeps no backfill open and still delivers everything; with `report`, it only appears in the report.
+- `not checked`: there was nothing to compare (no or one completed transaction in the window), a completed transaction of the window carries no `settled_balance_cents` that is a whole number, a completed transaction of the window cannot be read, or the check is `off`. Like every `not checked`, this leaves the run successful even with `enforce`.
+
+Amounts and balances appear nowhere, only the result.
+
+How the edges are handled:
+
+- **The first transaction of the window** has none before it. It starts the chain and is not compared; Bankbote asks for no transaction before the window.
+- **Transactions settled at the same instant** have no order among themselves. They are compared as a group: it holds when the balances before and after its transactions can form one chain that starts at the balance before the group. The order in which Qonto lists them never causes a break. A group at the very start of the window is compared within itself.
+- **A transaction without `settled_balance_cents`** (missing, `null` or no whole number; the documentation says the balance "might be empty" for an external transaction) is delivered as always, and the account is `not checked` in that run. The value may be negative.
+- **After a break**, the chain starts again at the next transaction; the account stays `differs` for that run.
+- **The end of the chain is not compared with `balance_cents` of the account.** The account is read in another request than its transactions, so a transaction settled in between would differ without anything being wrong.
+- **The balance is read from the cents**, never from the floating-point `settled_balance`.
+
+**What the check can show and what it cannot:** a break means that a completed transaction is missing between two listed ones or that an amount or a balance was changed, for example a transaction that Qonto took back after it was completed and after Bankbote delivered it. The check does not say which transaction, and it does not notice a transaction missing before the first or after the last one of the window. It does not notice what is missing in ERPNext although it was read: the counters show that. The message stays for as long as the break lies in the window. **If the check differs although nothing is missing in ERPNext, set `balance-check` to `report`** and report it in the issue tracker, without amounts.
+
+In one real organization, the chain held over the whole history of an account, see [Observed in a real organization](#observed-in-a-real-organization).
 
 ## Limits and errors of the source
 
@@ -92,7 +123,7 @@ A transaction that cannot be read safely is never delivered and counts as `faile
 - **An account that another source lists too.** Bankbote delivers an account only from the source it belongs to. When Hibiscus Server lists an IBAN that the configuration gives to an organization, or an organization lists an IBAN of Hibiscus Server or of another organization, that other account is never delivered; it appears in the report as unmapped at the source that listed it (`account DE87…0002 (id 7 at the source hibiscus) is mapped to no target`). Moving an account from one source to the other later delivers its transactions of the window a second time, since each source computes the fixed `transaction_id` its own way: move an account only together with a look at the window, or keep it where it is.
 - **A masked IBAN.** Until Qonto has verified an organization, it masks the IBANs of its accounts with `X`. Such an account has no IBAN Bankbote can use: it is listed as unmapped without a key, and the source carries the note `1 account(s) have no valid IBAN and are not delivered; Qonto masks the IBAN until the organization is verified`. The configured account then fails as one the organization does not list.
 - **Closed accounts.** Qonto keeps a closed bank account in its list, with the status `closed`. A closed account that `bankbote.accounts` gives to the organization is read like an active one, so that the last transactions before closing still arrive. A closed account that the configuration does not name is left out: it is not reported as unmapped in every run, and the source carries the note `1 closed account(s) that bankbote.accounts does not name are not read`. An account with another status, or none, counts as not closed. **External accounts** that an organization connected to Qonto are not asked for and never read.
-- **No balance check.** Qonto reports balances, but Bankbote does not compare them; the report says `balance not checked`. See [Not built](#not-built).
+- **Balance check:** see [Balance check](#balance-check).
 - **The sandbox is not supported.** Qonto's sandbox needs an additional header with a staging token, which Bankbote does not send.
 
 ## Checklist before the first real run
@@ -153,7 +184,7 @@ Qonto's own documentation, retrieved on 2026-12-27:
 | [API key](https://docs.qonto.com/guides/authentication/api-key) | the `Authorization` header of login and secret key, HTTP 401 for a wrong one |
 | [Base URLs](https://docs.qonto.com/api-reference/business-api/introduction/base-urls) | the production host; the sandbox needs `X-Qonto-Staging-Token` |
 | [Retrieve the authenticated organization and list bank accounts](https://docs.qonto.com/api-reference/business-api/organization-accounts/organizations/retrieve-the-authenticated-organization-and-list-bank-accounts) | `GET /v2/organization`, the fields of a bank account, `include_external_accounts`, the status `active` or `closed` |
-| [List transactions](https://docs.qonto.com/api-reference/business-api/transactions-statements/transactions/list-transactions) | `GET /v2/transactions`, its parameters and defaults, the four statuses and what `reversed` means, `settled_at` only for a completed transaction, the limit of 10,000 with `search_limit_reached`, the errors 400, 401, 403, 404, 422 and 503 with `Retry-After`, the fields of a transaction and its nested objects, `local_amount_cents` and `local_currency` |
+| [List transactions](https://docs.qonto.com/api-reference/business-api/transactions-statements/transactions/list-transactions) | `GET /v2/transactions`, its parameters and defaults, the four statuses and what `reversed` means, `settled_at` only for a completed transaction, the limit of 10,000 with `search_limit_reached`, the errors 400, 401, 403, 404, 422 and 503 with `Retry-After`, the fields of a transaction and its nested objects, `local_amount_cents` and `local_currency`, `settled_balance_cents` and that it might be empty for an external transaction |
 | [Pagination](https://docs.qonto.com/api-reference/business-api/introduction/pagination) | `page`, `per_page` and the fields of `meta` |
 | [Errors](https://docs.qonto.com/api-reference/business-api/introduction/errors) | `errors[]` with `code`, `detail` and `source`, and `trace_id` |
 | [Rate limits](https://docs.qonto.com/api-reference/business-api/introduction/rate-limits) | HTTP 429 `too_many_requests` without `Retry-After`, the advice to back off from one second, the throttling after 200 refused requests in an hour |
@@ -170,16 +201,12 @@ A native image built from this source ran against one real Qonto organization on
 - `settled_at_from` returned no row settled before the bound. Several `status[]` values and `updated_at_from` worked together, and so did the filter by `bank_account_id`. Without a status filter, the list held exactly the completed transactions.
 - On every row, `id` was a UUID and `bank_account_id` was set; `amount_cents` was never negative; the `currency` of a row was the currency of its account. Every completed row carried `created_at`, `emitted_at` and `settled_at`.
 - A card payment in a foreign currency carried the currency of the account in `currency` and `amount_cents`, and the original in `local_currency` and `local_amount_cents`.
-- Over the whole history of one account, 1,247 completed rows ordered by `settled_at`: `settled_balance_cents` of every row was that of the row before plus or minus its `amount_cents`, without a single break, and that of the last row was `balance_cents` of the account.
+- Over the whole history of one account, 1,247 completed rows ordered by `settled_at`: `settled_balance_cents` of every row was that of the row before plus or minus its `amount_cents`, without a single break, and that of the last row was `balance_cents` of the account. The [balance check](#balance-check) is based on this.
 - The same history held 22 reversed rows. None was part of that chain of balances; none shared its `id` with a completed row; none had a `settled_at`; all were card debits. From `created_at` to the reversal it took between the same day and 168 days. The declined and pending rows were card debits without `settled_at` as well.
 - A refund on a card appeared as a completed credit row of its own, with `operation_type` `card`.
 - The answers carried the headers `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`.
 
 **Where this differs from the documentation:** the documentation words `reversed` as "reversed after being completed". In this data, a reversed transaction was a card authorization that was released and never touched the booked balance. The data cannot show whether a transaction that was completed can become `reversed` as well; that stays unchecked, see below.
-
-## Not built
-
-- **A balance check along the completed rows.** Comparing `settled_balance_cents` of each completed row with that of the row before and its amount, as observed above, would detect a completed transaction that is missing or was changed, and with it a transaction reversed after Bankbote delivered it. Bankbote does not do it.
 
 ## Not checked against a real Qonto account
 
@@ -199,5 +226,6 @@ Each item is an assumption of the code. Where a test states it, the test is name
 - **`unique_mandate_reference` and other SEPA data**: not transferred, see [Structured bank data](#structured-bank-data).
 - **How `total_count` behaves while new transactions arrive.** A total that changes between two pages fails the account for that run (`QontoClientTest.aListThatChangesWhileItIsReadFailsClosed`); on a very busy account this could happen often.
 - **Whether the user agent of the Java HTTP client would be refused.** Bankbote sends its own.
+- **The balance check on other accounts:** that `settled_balance_cents` is set on every completed transaction, that the chain holds where transactions share a `settled_at`, and what a break looks like in real data (`QontoBalanceChainTest`). No break has been seen.
 - **Rate limits in practice**: 15 requests per second and organization are documented; Bankbote makes its requests one after another, does not count them and does not read the `x-ratelimit-*` headers. No request was limited in the observed runs.
 - **More than 10,000 transactions in one search**: the halving of the range has only run against the fake server.
