@@ -60,6 +60,8 @@ The name is German: "Bank" means bank, and "Bote" means messenger.
 
 As a second source, Bankbote can read **PayPal business accounts** through PayPal's Reporting API and deliver each currency of an account to a bank account without an IBAN in the company's ERPNext, with one row per payment and one per fee, see [PayPal](docs/paypal.md). **The PayPal source has read one real business account so far**; what that showed and what is still unchecked is under [PayPal](docs/paypal.md#observed-in-a-real-account).
 
+As a third source, Bankbote can read the bank accounts of **Qonto organizations** through Qonto's Business API, without a Hibiscus Server in between: accounts with an IBAN like those of a bank, one row per completed transaction, see [Qonto](docs/qonto.md). **The Qonto source has never run against a real Qonto account**; it follows Qonto's documentation, and what only a real account can settle is listed under [Qonto](docs/qonto.md#not-checked-against-a-real-qonto-account).
+
 ## Who it is for
 
 For companies and groups of companies that fetch their accounts with Hibiscus Server over FinTS/HBCI and do their bookkeeping in ERPNext, one ERPNext installation per company. Bankbote is multi-tenant: one Hibiscus Server with the accounts of several companies supplies, with one Bankbote instance, any number of ERPNext installations, each with its own address and its own API key.
@@ -269,6 +271,8 @@ The **app**, with its Reconciliation Workbench, is tested without a bench (its m
 
 Against **PayPal** in the CI only with the fake server `FakePayPal`, which follows PayPal's documentation. Outside the CI, Bankbote has read one real business account and delivered its rows into an ERPNext 16 site; what that showed is under [Observed in a real account](docs/paypal.md#observed-in-a-real-account), what is still unchecked under [Not checked against a real PayPal account](docs/paypal.md#not-checked-against-a-real-paypal-account).
 
+Against **Qonto** only with the fake server `FakeQonto`, which follows Qonto's documentation; never against a real Qonto account or the sandbox, see [Qonto](docs/qonto.md#not-checked-against-a-real-qonto-account).
+
 **Not tested**, because it is only possible with real systems:
 
 - against a real bank: the FinTS dialogue, TAN methods, real fetches, and what pending transactions, references, counterparty accounts and types look like at a particular bank;
@@ -279,7 +283,8 @@ Against **PayPal** in the CI only with the fake server `FakePayPal`, which follo
 
 ## Known limitations
 
-- **Two kinds of sources.** Hibiscus Server for bank accounts and PayPal business accounts, each on its own: if one fails, the accounts of the other still go through, and an account offered by two sources goes to neither, see [Architecture](docs/architecture.md#sources).
+- **Three kinds of sources.** Hibiscus Server and Qonto organizations for accounts with an IBAN, and PayPal business accounts. If PayPal fails, the accounts with an IBAN still go through, and the other way round. The configuration does not say which source holds an IBAN, so if Hibiscus Server or one Qonto organization cannot be read, every account with an IBAN waits for the next run; an account offered by two sources goes to neither, see [Architecture](docs/architecture.md#sources).
+- **Qonto unchecked.** The Qonto source has never run against a real account. A transaction that Qonto reverses after Bankbote delivered it is reported and must be handled by hand; balances are not compared, the structured bank data stays empty, and the sandbox is not supported. Details: [Qonto](docs/qonto.md#limits-and-errors-of-the-source).
 - **PayPal little checked.** The PayPal source has run against one real account so far. It reads the window of `lookback-days` days; PayPal shows transactions up to three hours later and at most three years back, and PayPal does not publish rate limits. A transaction that stays pending longer than the window is no longer delivered. Details: [PayPal](docs/paypal.md#limits-and-errors-of-the-source).
 - **Account ids up to 9999 and periods up to 9996 days.** The paths of the JSON beans allow no more: they take at most 9999 days, and Bankbote asks for three days more than the window.
 - **One instance per Hibiscus Server.** Two Bankbote instances on the same Hibiscus Server and the same targets could overtake each other and create duplicates; the lock against simultaneous runs applies per process.
@@ -303,6 +308,7 @@ The repository holds two parts with one version and one tag:
 - [Architecture](docs/architecture.md): building blocks, the course of a run, decisions
 - [Hibiscus Server](docs/hibiscus.md): which interface Bankbote reads and why, pending transactions, notification, with evidence in the source code
 - [PayPal](docs/paypal.md): PayPal business accounts as a source, setup in ERPNext, fields, balance check, what is unchecked, with evidence in PayPal's documentation
+- [Qonto](docs/qonto.md): Qonto organizations as a source of accounts with an IBAN, fields, limits, what is unchecked, with evidence in Qonto's documentation
 - [Operation](docs/operation.md): container, network namespace, service user in ERPNext, certificate, backfill, health and log
 - [Running without containers](docs/without-containers.md): the executable jar and the native program on the release, checking the download, systemd service
 - [Configuration](docs/configuration.md): all keys and how they are checked
@@ -333,9 +339,9 @@ Bankbote is software, not bookkeeping and not advice. By using it, you acknowled
 
 - You use Bankbote at your own risk. You remain responsible for your books, for their correctness, completeness and proper keeping.
 - Transfers can be missing, duplicated, land on the wrong account or carry wrong values, even when all checks are green. Reconcile the Bank Transactions in ERPNext regularly with your bank's statements.
-- Hibiscus Server, the banks, PayPal and ERPNext change. Bankbote may lag behind.
+- Hibiscus Server, the banks, PayPal, Qonto and ERPNext change. Bankbote may lag behind.
 - The maintainers, encircle360 GmbH and all contributors are not liable for damage or loss of any kind arising from the use or the inability to use Bankbote, in particular not for wrong bookings, missed deadlines, dunning fees, interest or the cost of rework. This applies to the extent that a disclaimer of liability is permitted by law.
-- Bankbote is not an offering of Olaf Willuhn, of Frappe Technologies Pvt. Ltd. or of PayPal. Hibiscus and Hibiscus Server are software by Olaf Willuhn, Frappe and ERPNext are projects of Frappe Technologies Pvt. Ltd., and PayPal is a trademark of PayPal. Bankbote is affiliated with none of them.
+- Bankbote is not an offering of Olaf Willuhn, of Frappe Technologies Pvt. Ltd., of PayPal or of Qonto. Hibiscus and Hibiscus Server are software by Olaf Willuhn, Frappe and ERPNext are projects of Frappe Technologies Pvt. Ltd., PayPal is a trademark of PayPal, and Qonto is a trademark of its owner. Bankbote is affiliated with none of them.
 
 For use with guaranteed support and response times, talk to us: **hello@encircle360.com**
 

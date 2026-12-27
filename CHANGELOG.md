@@ -2,6 +2,16 @@
 
 All notable changes to Bankbote are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Each release gets a section `## [X.Y.Z] - YYYY-MM-DD`; the Release workflow copies it into the release notes.
 
+## [Unreleased]
+
+### Added
+
+- **Qonto organizations as a source.** `bankbote.qonto.organizations` names, per organization at Qonto, a name of your choice and the files with the login and the secret key of its API key; each organization is a source of its own, `qonto-<name>`, read through Qonto's Business API at `https://thirdparty.qonto.com` without a Hibiscus Server in between. Its bank accounts are accounts with an IBAN under `bankbote.accounts`, and every completed transaction becomes one Bank Transaction with the amount from `amount_cents`, the sign from `side`, the day of `settled_at` as its date, the counterparty and, where Qonto names one, its IBAN. Pending and declined transactions are counted and never delivered; a transaction Qonto reversed is reported for a person to check. Bankbote never asks beyond the 10,000 transactions a search at Qonto lists and halves the range instead. Keys, checks and limits: [Configuration](docs/configuration.md#qonto), [Qonto](docs/qonto.md). **The source has never run against a real Qonto account**; its tests run against a fake server that follows Qonto's documentation, and [Qonto](docs/qonto.md#not-checked-against-a-real-qonto-account) lists what only a real account can settle.
+
+### Changed
+
+- **An account with an IBAN no longer needs Hibiscus Server.** Bankbote starts with `bankbote.qonto` alone or beside Hibiscus Server and PayPal; which source holds an IBAN shows in each run, and an IBAN that two sources list is delivered by neither. The start message for an account with an IBAN beside PayPal alone now reads `… is an account with IBAN, which needs bankbote.hibiscus or bankbote.qonto`. With a Qonto organization configured, a Hibiscus Server or an organization that cannot be read fails every account with an IBAN in that run, whichever source holds it.
+
 ## [0.14.1] - 2026-12-11
 
 ### Added

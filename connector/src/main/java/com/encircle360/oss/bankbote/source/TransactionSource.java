@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * Where Bankbote reads accounts and their transactions. A run reads several sources side by side;
- * Hibiscus Server is the only one Bankbote ships. Another one implements this interface and keeps
- * the rules of {@link SourceTransaction}.
+ * Bankbote ships one for Hibiscus Server, one for PayPal and one for Qonto. Another one implements
+ * this interface and keeps the rules of {@link SourceTransaction}.
  */
 public interface TransactionSource {
 

@@ -52,7 +52,7 @@ Bestandteil von [ERP-Germany](https://github.com/encircle360-oss/erp-germany), d
 
 > **Status: vor 1.0, der erste produktive Einsatz steht noch bevor.** Konfigurationsschlüssel, die Dokumente der App und ihre Schnittstellen können sich vor 1.0 noch ändern. Siehe [Stand](#stand).
 
-Bankbote liefert Kontoumsätze von einem [Hibiscus Server](https://github.com/willuhn/hibiscus.server) an ERPNext 16: Jeder gebuchte Umsatz eines Kontos wird ein eingereichter Bankumsatz (`Bank Transaction`) in der ERPNext-Installation des Unternehmens, dem das Konto gehört. Als zweite Quelle liest Bankbote auf Wunsch PayPal-Geschäftskonten.
+Bankbote liefert Kontoumsätze von einem [Hibiscus Server](https://github.com/willuhn/hibiscus.server) an ERPNext 16: Jeder gebuchte Umsatz eines Kontos wird ein eingereichter Bankumsatz (`Bank Transaction`) in der ERPNext-Installation des Unternehmens, dem das Konto gehört. Als zweite Quelle liest Bankbote auf Wunsch PayPal-Geschäftskonten, als dritte die Konten von Qonto-Organisationen; die Qonto-Quelle ist noch nie gegen ein echtes Qonto-Konto gelaufen.
 
 **Zusammen mit Automatisierungsbote.** Bankbote allein gleicht nichts von selbst ab; auf seinem Bankabgleich tut das eine Person. Mit [Automatisierungsbote](https://github.com/encircle360-oss/automatisierungsbote) auf derselben Site entscheiden dessen Regeln die eingereichten Banktransaktionen, der Bankabgleich zeigt ihre Vorschläge, die eine Person bestätigt oder ablehnt, und Automatisierungsbote hält fest, was eine Person von Hand bucht ([Rule proposals](docs/reconciliation.md#rule-proposals)). Eine Regel beginnt im Modus Schatten und lässt sich erst nach erreichter Trefferquoten-Schwelle auf Automatisch setzen; dann, und nur wenn das Unternehmen Automatische Ausführung erlauben eingeschaltet hat, bucht Automatisierungsbote einen sicheren Fall, der seine Prüfungen besteht, ohne eine Person und gleicht ihn ab, alles andere bleibt ein Vorschlag für eine Person.
 
@@ -111,7 +111,7 @@ Die Bilder stammen aus dem [Schaukasten des Bankabgleichs](bankbote/tests/workbe
 Die Dokumentation ist englisch:
 
 - [README](README.md): Überblick, Sicherheitsmodell, Schnellstart, was getestet ist
-- [Architecture](docs/architecture.md), [Hibiscus Server](docs/hibiscus.md), [PayPal](docs/paypal.md)
+- [Architecture](docs/architecture.md), [Hibiscus Server](docs/hibiscus.md), [PayPal](docs/paypal.md), [Qonto](docs/qonto.md)
 - [Operation](docs/operation.md), [Running without containers](docs/without-containers.md), [Configuration](docs/configuration.md)
 - [Security](docs/security.md), [App](docs/app.md), [Reconciliation Workbench](docs/reconciliation.md), [Reconciliation matching](docs/reconciliation-matching.md), [Development](docs/development.md)
 - [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md), [Changelog](CHANGELOG.md)
