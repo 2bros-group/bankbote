@@ -9,10 +9,12 @@ import com.encircle360.oss.bankbote.erpnext.ErpNextClient;
 import com.encircle360.oss.bankbote.qonto.QontoClient;
 import com.encircle360.oss.bankbote.qonto.QontoSource;
 import com.encircle360.oss.bankbote.secret.Secret;
+import com.encircle360.oss.bankbote.source.SourceDetails.Balance;
 import com.encircle360.oss.bankbote.source.SourceIdentity;
 import com.encircle360.oss.bankbote.source.SourceTransaction;
 import com.encircle360.oss.bankbote.testing.FakeErpNext;
 import com.encircle360.oss.bankbote.testing.FakeQonto;
+import com.encircle360.oss.bankbote.testing.FakeQonto.Row;
 import com.encircle360.oss.bankbote.testing.FakeSource;
 import com.encircle360.oss.bankbote.testing.QontoFront;
 import com.encircle360.oss.bankbote.tls.TlsContexts;
@@ -385,5 +387,40 @@ class QontoBesideHibiscusTest {
     assertThat(report.unmapped())
         .containsExactly(
             new UnmappedAccount("DE06…0005", AccountKey.Kind.IBAN, "qonto-company-b", "2", 1));
+  }
+
+  @Test
+  void aDeliveredTransactionThatQontoReversesIsABreakIfTheBalancesAfterItStayAsTheyWere() {
+    FakeErpNext b = erp("b").bankAccount("Qonto - B", A2, true);
+    qontoB.account(ACCOUNT_B, A2);
+    qontoB
+        .transaction(ACCOUNT_B, T1, "2026-11-20T10:00:00Z", 1000, "credit")
+        .field("settled_balance_cents", 11000L);
+    Row middle =
+        qontoB
+            .transaction(ACCOUNT_B, T2, "2026-11-21T10:00:00Z", 500, "credit")
+            .field("settled_balance_cents", 11500L);
+    qontoB
+        .transaction(ACCOUNT_B, T3, "2026-11-22T10:00:00Z", 300, "debit")
+        .field("settled_balance_cents", 11200L);
+    List<Route> routes = List.of(iban(A2, "b"));
+
+    RunReport first = delivery(SECRET_KEY, routes, client("b", b)).run(FROM);
+    String delivered = b.transactions().toString();
+
+    assertThat(account(first, "DE87…0002").delivered()).isEqualTo(3);
+    assertThat(account(first, "DE87…0002").details().balance()).isEqualTo(Balance.MATCHES);
+    assertThat(first.successful()).isTrue();
+
+    middle.status("reversed", "2026-11-26T10:00:00Z");
+    RunReport second = delivery(SECRET_KEY, routes, client("b", b)).run(FROM);
+
+    assertThat(account(second, "DE87…0002"))
+        .extracting(AccountReport::delivered, AccountReport::existing, AccountReport::error)
+        .containsExactly(0, 2, null);
+    assertThat(account(second, "DE87…0002").details().balance()).isEqualTo(Balance.DIFFERS);
+    assertThat(account(second, "DE87…0002").details().releases()).isEqualTo(1);
+    assertThat(second.successful()).isFalse();
+    assertThat(b.transactions().toString()).isEqualTo(delivered);
   }
 }
