@@ -4,7 +4,9 @@ import com.encircle360.oss.bankbote.account.Iban;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Account;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Hibiscus;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Merchant;
+import com.encircle360.oss.bankbote.config.BankboteProperties.Organization;
 import com.encircle360.oss.bankbote.config.BankboteProperties.PayPal;
+import com.encircle360.oss.bankbote.config.BankboteProperties.Qonto;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Statements;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Target;
 import com.encircle360.oss.bankbote.delivery.Delivery;
@@ -17,6 +19,8 @@ import com.encircle360.oss.bankbote.hibiscus.HibiscusClient;
 import com.encircle360.oss.bankbote.hibiscus.HibiscusSource;
 import com.encircle360.oss.bankbote.paypal.PayPalClient;
 import com.encircle360.oss.bankbote.paypal.PayPalSource;
+import com.encircle360.oss.bankbote.qonto.QontoClient;
+import com.encircle360.oss.bankbote.qonto.QontoSource;
 import com.encircle360.oss.bankbote.secret.Secret;
 import com.encircle360.oss.bankbote.statements.StatementDirectory;
 import com.encircle360.oss.bankbote.tls.TlsContexts;
@@ -35,13 +39,17 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Builds Bankbote from its checked configuration: Hibiscus Server as the source {@value
- * Delivery.Source#HIBISCUS}, and after it every further source in the context, each a bean of type
- * {@link Delivery.Source} with a name of its own. Every part reads the time from one clock: the
- * system clock, or a bean of type {@link Clock} in the context.
+ * Delivery.Source#HIBISCUS}, the PayPal merchants and the Qonto organizations, each a source of its
+ * own, and after them every further source in the context, each a bean of type {@link
+ * Delivery.Source} with a name of its own. Every part reads the time from one clock: the system
+ * clock, or a bean of type {@link Clock} in the context.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 public class BankboteConfiguration {
+
+  /** What the name of the source of a Qonto organization begins with. */
+  static final String QONTO_PREFIX = "qonto-";
 
   private final List<Delivery.Source> furtherSources;
   private final Clock clock;
@@ -81,6 +89,9 @@ public class BankboteConfiguration {
     }
     if (properties.paypal() != null) {
       sources.addAll(paypal(properties.paypal(), properties.accounts(), clock));
+    }
+    if (properties.qonto() != null) {
+      sources.addAll(qonto(properties.qonto(), clock));
     }
     sources.addAll(furtherSources);
     List<ErpNextClient> targets =
@@ -157,6 +168,29 @@ public class BankboteConfiguration {
           new Delivery.Source(
               names.get(i),
               new PayPalSource(client, id, currencies, clock.getZone(), clock, check)));
+    }
+    return sources;
+  }
+
+  /** One source per organization, named {@code qonto-} and the name of the organization. */
+  private static List<Delivery.Source> qonto(Qonto qonto, Clock clock) {
+    List<Delivery.Source> sources = new ArrayList<>();
+    for (Organization organization : qonto.organizations()) {
+      QontoClient client =
+          new QontoClient(
+              organization.name(),
+              qonto.url(),
+              Secret.fromFile(organization.loginFile()),
+              Secret.fromFile(organization.secretKeyFile()),
+              qonto.certificateAuthorities() == null
+                  ? TlsContexts.system()
+                  : TlsContexts.trustingAuthorities(qonto.certificateAuthorities()),
+              qonto.connectTimeout(),
+              qonto.requestTimeout(),
+              qonto.rateLimitWait());
+      sources.add(
+          new Delivery.Source(
+              QONTO_PREFIX + organization.name(), new QontoSource(client, clock.getZone(), clock)));
     }
     return sources;
   }

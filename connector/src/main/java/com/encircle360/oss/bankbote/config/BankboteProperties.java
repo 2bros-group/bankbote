@@ -21,11 +21,12 @@ import org.springframework.util.unit.DataSize;
  * @param timeZone the time zone that decides which day today is
  * @param schedule the cron expression of the runs by schedule, {@code -} for none
  * @param notifyDelay how long after a notification of Hibiscus Server the run starts
- * @param hibiscus the Hibiscus Server, or null when PayPal is the only source
+ * @param hibiscus the Hibiscus Server, or null when the other sources are the only ones
  * @param targets the ERPNext installations, one per company
  * @param accounts which account goes to which target
  * @param statements the electronic statements, or null when none are delivered
  * @param paypal the PayPal business accounts, or null when there are none
+ * @param qonto the Qonto organizations, or null when there are none
  */
 @ConfigurationProperties("bankbote")
 public record BankboteProperties(
@@ -38,12 +39,39 @@ public record BankboteProperties(
     List<Target> targets,
     List<Account> accounts,
     Statements statements,
-    PayPal paypal) {
+    PayPal paypal,
+    Qonto qonto) {
 
   @ConstructorBinding
   public BankboteProperties {
     targets = targets == null ? List.of() : List.copyOf(targets);
     accounts = accounts == null ? List.of() : List.copyOf(accounts);
+  }
+
+  /** The configuration without Qonto. */
+  public BankboteProperties(
+      int lookbackDays,
+      LocalDate backfillFrom,
+      String timeZone,
+      String schedule,
+      Duration notifyDelay,
+      Hibiscus hibiscus,
+      List<Target> targets,
+      List<Account> accounts,
+      Statements statements,
+      PayPal paypal) {
+    this(
+        lookbackDays,
+        backfillFrom,
+        timeZone,
+        schedule,
+        notifyDelay,
+        hibiscus,
+        targets,
+        accounts,
+        statements,
+        paypal,
+        null);
   }
 
   /** The configuration without PayPal. */
@@ -160,8 +188,8 @@ public record BankboteProperties(
   }
 
   /**
-   * An account and the one target it goes to: an account with IBAN at Hibiscus Server, or one
-   * currency of a PayPal business account.
+   * An account and the one target it goes to: an account with IBAN at Hibiscus Server or at Qonto,
+   * or one currency of a PayPal business account.
    *
    * @param iban the IBAN of the account, or null for a PayPal account
    * @param paypal the merchant id of the PayPal business account, or null
@@ -214,6 +242,39 @@ public record BankboteProperties(
    * @param clientSecretFile the file with the client secret
    */
   public record Merchant(String merchantId, Path clientIdFile, Path clientSecretFile) {}
+
+  /**
+   * Qonto organizations, each a source of its own.
+   *
+   * @param url Qonto's address, production by default
+   * @param certificateAuthorities a PEM file with the authorities to trust instead of those of the
+   *     system, or null; only with it another host than Qonto's is accepted
+   * @param organizations the organizations
+   * @param connectTimeout the limit for a connection
+   * @param requestTimeout the limit for one answer
+   * @param rateLimitWait the longest time one call waits in total for HTTP 429 and 503
+   */
+  public record Qonto(
+      @DefaultValue("https://thirdparty.qonto.com") URI url,
+      Path certificateAuthorities,
+      List<Organization> organizations,
+      @DefaultValue("10s") Duration connectTimeout,
+      @DefaultValue("60s") Duration requestTimeout,
+      @DefaultValue("60s") Duration rateLimitWait) {
+
+    public Qonto {
+      organizations = organizations == null ? List.of() : List.copyOf(organizations);
+    }
+  }
+
+  /**
+   * A Qonto organization and its API key, as files.
+   *
+   * @param name the name reports and logs give the organization, as {@code qonto-<name>}
+   * @param loginFile the file with the login of the API key
+   * @param secretKeyFile the file with the secret key
+   */
+  public record Organization(String name, Path loginFile, Path secretKeyFile) {}
 
   /**
    * The electronic statements that Hibiscus stores as files.

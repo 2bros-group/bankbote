@@ -5,12 +5,15 @@ import com.encircle360.oss.bankbote.account.Iban;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Account;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Hibiscus;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Merchant;
+import com.encircle360.oss.bankbote.config.BankboteProperties.Organization;
 import com.encircle360.oss.bankbote.config.BankboteProperties.PayPal;
+import com.encircle360.oss.bankbote.config.BankboteProperties.Qonto;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Statements;
 import com.encircle360.oss.bankbote.config.BankboteProperties.Target;
 import com.encircle360.oss.bankbote.delivery.StatementMode;
 import com.encircle360.oss.bankbote.paypal.PayPalClient;
 import com.encircle360.oss.bankbote.paypal.PayPalSource;
+import com.encircle360.oss.bankbote.qonto.QontoClient;
 import com.encircle360.oss.bankbote.secret.Secret;
 import com.encircle360.oss.bankbote.secret.SecretFileException;
 import com.encircle360.oss.bankbote.tls.TlsConfigurationException;
@@ -154,8 +157,8 @@ public final class ConfigurationCheck {
   }
 
   /**
-   * Each configured source by its own rules, and at least one source. Hibiscus Server is the only
-   * source of the configuration so far, which is why its absence is named.
+   * Each configured source by its own rules, and at least one source. Hibiscus Server is the source
+   * Bankbote began with, which is why its absence is named.
    */
   private static void sources(BankboteProperties properties, List<String> problems) {
     int configured = 0;
@@ -167,8 +170,64 @@ public final class ConfigurationCheck {
       paypal(properties.paypal(), problems);
       configured++;
     }
+    if (properties.qonto() != null) {
+      qonto(properties.qonto(), problems);
+      configured++;
+    }
     if (configured == 0) {
       problems.add("bankbote.hibiscus is missing");
+    }
+  }
+
+  private static void qonto(Qonto qonto, List<String> problems) {
+    String prefix = "bankbote.qonto";
+    URI url = qonto.url();
+    url(prefix + ".url", url, false, "must use https", problems);
+    if (url != null) {
+      String path = Objects.toString(url.getRawPath(), "");
+      if (!path.isEmpty() && !path.equals("/")) {
+        problems.add(prefix + ".url must not carry a path");
+      }
+      if (qonto.certificateAuthorities() == null && !QontoClient.isQontoHost(url)) {
+        problems.add(
+            prefix
+                + ".url must be "
+                + QontoClient.PRODUCTION
+                + " unless "
+                + prefix
+                + ".certificate-authorities is set");
+      }
+    }
+    if (qonto.certificateAuthorities() != null) {
+      check(
+          prefix + ".certificate-authorities",
+          () -> TlsContexts.trustingAuthorities(qonto.certificateAuthorities()),
+          problems);
+    }
+    if (qonto.organizations().isEmpty()) {
+      problems.add(prefix + ".organizations is empty");
+    }
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    for (int i = 0; i < qonto.organizations().size(); i++) {
+      Organization organization = qonto.organizations().get(i);
+      String key = prefix + ".organizations[" + i + "]";
+      if (organization.name() != null && TARGET_NAME.matcher(organization.name()).matches()) {
+        counts.merge(organization.name(), 1, Integer::sum);
+      } else {
+        problems.add(key + ".name must be 1 to 63 lowercase letters, digits or dashes");
+      }
+      secret(key + ".login-file", organization.loginFile(), problems);
+      secret(key + ".secret-key-file", organization.secretKeyFile(), problems);
+    }
+    counts.forEach((name, count) -> {
+      if (count > 1) {
+        problems.add(prefix + ".organizations: the name " + name + " is used " + count + " times");
+      }
+    });
+    positive(prefix + ".connect-timeout", qonto.connectTimeout(), problems);
+    positive(prefix + ".request-timeout", qonto.requestTimeout(), problems);
+    if (qonto.rateLimitWait() == null || qonto.rateLimitWait().isNegative()) {
+      problems.add(prefix + ".rate-limit-wait must not be negative");
     }
   }
 
@@ -395,12 +454,14 @@ public final class ConfigurationCheck {
         if (account.currency() != null) {
           problems.add(prefix + ".currency belongs to a PayPal account only");
         }
-        if (properties.hibiscus() == null && properties.paypal() != null) {
+        if (properties.hibiscus() == null
+            && properties.qonto() == null
+            && properties.paypal() != null) {
           problems.add(
               prefix
                   + " ("
                   + iban.masked()
-                  + ") is an account with IBAN, which needs bankbote.hibiscus");
+                  + ") is an account with IBAN, which needs bankbote.hibiscus or bankbote.qonto");
         }
         key = iban;
       } else {
