@@ -659,6 +659,29 @@ class QontoClientTest {
   }
 
   @Test
+  void checksTheHostNameOfTheCertificate() {
+    TestCertificate other =
+        TestCertificate.create(dir, "other", "CN=other.example.com", "dns:other.example.com");
+    try (FakeHttpServer server = FakeHttpServer.https(other.serverContext())) {
+      QontoClient misnamed =
+          client(
+              server.uri(),
+              SECRET_KEY,
+              TlsContexts.trustingAuthorities(other.pem()),
+              Duration.ZERO,
+              waits::add,
+              1 << 24);
+
+      assertThatThrownBy(misnamed::accounts)
+          .isInstanceOfSatisfying(
+              QontoException.class, e -> assertThat(e.kind()).isEqualTo(Kind.UNAVAILABLE))
+          .hasMessageStartingWith(
+              "Qonto for organization company-a cannot be reached: SSLHandshakeException");
+      assertThat(server.requests()).isEmpty();
+    }
+  }
+
+  @Test
   void acceptsOnlyABareHttpsAddress() {
     for (String url :
         new String[] {

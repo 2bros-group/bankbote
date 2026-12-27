@@ -137,7 +137,7 @@ In one real organization, the chain held over the whole history of an account, s
 
 ## Hosts and TLS
 
-Bankbote talks to `https://thirdparty.qonto.com` and to no other host of Qonto; Qonto never calls Bankbote. The certificate is checked against the certificate authorities of the system. Another address needs `bankbote.qonto.certificate-authorities`, which is meant for tests and for a proxy with an authority of its own. Redirects are not followed. Every request carries `User-Agent: bankbote-connector`, because Qonto's troubleshooting page says that requests with the default user agent of some HTTP libraries are refused.
+Bankbote talks to `https://thirdparty.qonto.com` and to no other host of Qonto; Qonto never calls Bankbote. The certificate is checked against the certificate authorities of the system, and its host name against the host Bankbote asked for. Another address needs `bankbote.qonto.certificate-authorities`, which is meant for tests and for a proxy with an authority of its own. Redirects are not followed. Every request carries `User-Agent: bankbote-connector`, because Qonto's troubleshooting page says that requests with the default user agent of some HTTP libraries are refused.
 
 ## Authentication
 
