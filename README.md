@@ -60,7 +60,7 @@ The name is German: "Bank" means bank, and "Bote" means messenger.
 
 As a second source, Bankbote can read **PayPal business accounts** through PayPal's Reporting API and deliver each currency of an account to a bank account without an IBAN in the company's ERPNext, with one row per payment and one per fee, see [PayPal](docs/paypal.md). **The PayPal source has read one real business account so far**; what that showed and what is still unchecked is under [PayPal](docs/paypal.md#observed-in-a-real-account).
 
-As a third source, Bankbote can read the bank accounts of **Qonto organizations** through Qonto's Business API, without a Hibiscus Server in between: accounts with an IBAN like those of a bank, one row per completed transaction, see [Qonto](docs/qonto.md). **The Qonto source has never run against a real Qonto account**; it follows Qonto's documentation, and what only a real account can settle is listed under [Qonto](docs/qonto.md#not-checked-against-a-real-qonto-account).
+As a third source, Bankbote can read the bank accounts of **Qonto organizations** through Qonto's Business API, without a Hibiscus Server in between: accounts with an IBAN like those of a bank, one row per completed transaction, see [Qonto](docs/qonto.md). **The Qonto source has run against one real Qonto organization so far**; what that showed is listed under [Qonto](docs/qonto.md#observed-in-a-real-organization), and what no real account has shown yet under [Qonto](docs/qonto.md#not-checked-against-a-real-qonto-account).
 
 ## Who it is for
 
@@ -271,7 +271,7 @@ The **app**, with its Reconciliation Workbench, is tested without a bench (its m
 
 Against **PayPal** in the CI only with the fake server `FakePayPal`, which follows PayPal's documentation. Outside the CI, Bankbote has read one real business account and delivered its rows into an ERPNext 16 site; what that showed is under [Observed in a real account](docs/paypal.md#observed-in-a-real-account), what is still unchecked under [Not checked against a real PayPal account](docs/paypal.md#not-checked-against-a-real-paypal-account).
 
-Against **Qonto** only with the fake server `FakeQonto`, which follows Qonto's documentation; never against a real Qonto account or the sandbox, see [Qonto](docs/qonto.md#not-checked-against-a-real-qonto-account).
+Against **Qonto** with the fake server `FakeQonto`, which follows Qonto's documentation, and in one run against one real organization, see [Qonto](docs/qonto.md#observed-in-a-real-organization); never against the sandbox.
 
 **Not tested**, because it is only possible with real systems:
 
@@ -284,7 +284,7 @@ Against **Qonto** only with the fake server `FakeQonto`, which follows Qonto's d
 ## Known limitations
 
 - **Three kinds of sources.** Hibiscus Server and Qonto organizations for accounts with an IBAN, and PayPal business accounts, each on its own: every account names the source it belongs to, so if one source fails, the accounts of the others still go through, see [Architecture](docs/architecture.md#sources).
-- **Qonto unchecked.** The Qonto source has never run against a real account. A transaction that Qonto reverses after Bankbote delivered it is reported and must be handled by hand; balances are not compared, the structured bank data stays empty, and the sandbox is not supported. Details: [Qonto](docs/qonto.md#limits-and-errors-of-the-source).
+- **Qonto little checked.** The Qonto source has run against one real organization. A transaction that Qonto reverses after Bankbote delivered it is not noticed and shows only in the bank reconciliation; balances are not compared, the structured bank data stays empty, and the sandbox is not supported. Details: [Qonto](docs/qonto.md#limits-and-errors-of-the-source).
 - **PayPal little checked.** The PayPal source has run against one real account so far. It reads the window of `lookback-days` days; PayPal shows transactions up to three hours later and at most three years back, and PayPal does not publish rate limits. A transaction that stays pending longer than the window is no longer delivered. Details: [PayPal](docs/paypal.md#limits-and-errors-of-the-source).
 - **Account ids up to 9999 and periods up to 9996 days.** The paths of the JSON beans allow no more: they take at most 9999 days, and Bankbote asks for three days more than the window.
 - **One instance per Hibiscus Server.** Two Bankbote instances on the same Hibiscus Server and the same targets could overtake each other and create duplicates; the lock against simultaneous runs applies per process.

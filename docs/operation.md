@@ -282,7 +282,7 @@ If PayPal fails or the credentials do not match the merchant id, only this merch
 
 ## Qonto
 
-> **The Qonto source has never run against a real Qonto account.** Before the first run with an organization of your own, go through the [checklist](qonto.md#checklist-before-the-first-real-run) on a copy of the ERPNext site.
+> **The Qonto source has run against one real Qonto organization so far**, see [Qonto](qonto.md#observed-in-a-real-organization). Before the first run with an organization of your own, go through the [checklist](qonto.md#checklist-before-the-first-real-run) on a copy of the ERPNext site.
 
 1. At Qonto, in the settings of the organization under *Integrations and Partnerships*, *API key*, read the login and the secret key and write each into a file, see [Qonto](qonto.md#configuration). The key is not limited to reading; keep the files like the master password.
 2. Enter the organization under `bankbote.qonto.organizations[n]` with a name of your choice, and each of its accounts under `bankbote.accounts` with `iban`, `qonto` (that name) and `target`, see [Configuration](configuration.md#qonto).
@@ -297,7 +297,7 @@ source qonto-unternehmen-b: 1 account(s)
 target unternehmen-b account DE87…0002: found 6, delivered 5, existing 0, pending 1, failed 0, with bank id 0; denied 0, holds 0, releases 0, unresolved releases 0, outside window 0, balance not checked
 ```
 
-`pending` counts the transactions Qonto has not completed, `denied` the declined ones, `outside window` what Qonto listed for the range asked for but settled outside it; holds, releases and the balance check belong to PayPal and stay zero and `not checked`. A reversed transaction counts as `failed` and makes the account unsuccessful until a person has looked at it, see [Qonto](qonto.md#what-is-delivered-and-what-is-not).
+`pending` counts the transactions Qonto has not completed, `denied` the declined ones, `outside window` what Qonto listed for the range asked for but settled outside it; `releases` counts the transactions Qonto reversed, which are never delivered; holds and the balance check belong to PayPal and stay zero and `not checked`. A transaction that Qonto reverses after Bankbote delivered it is not noticed, see [Qonto](qonto.md#what-is-delivered-and-what-is-not).
 
 If Qonto fails or refuses the key of an organization, only the accounts of this organization get nothing in that run, see [A source fails](#a-source-fails); the message names the organization by its configured name, the HTTP status and Qonto's error code. An account that the organization does not list fails with `the source qonto-unternehmen-b has no account with this IBAN`.
 
