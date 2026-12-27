@@ -322,7 +322,7 @@ class PayPalConfigurationTest {
   }
 
   @Test
-  void anAccountWithIbanNeedsASourceOfBanksAndTheStatementsNeedHibiscusServer() throws IOException {
+  void anAccountWithIbanAndTheStatementsNeedHibiscusServer() throws IOException {
     Path statements = Files.createDirectory(dir.resolve("statements"));
 
     assertThat(
@@ -338,7 +338,7 @@ class PayPalConfigurationTest {
                         List.of("pdf")))))
         .containsExactly(
             "bankbote.accounts[0] (DE17…0001) is an account with IBAN, which needs"
-                + " bankbote.hibiscus or bankbote.qonto",
+                + " bankbote.hibiscus",
             "bankbote.statements needs bankbote.hibiscus");
     assertThat(problems(properties(null, null, List.of(new Account(A1, "company-a")), null)))
         .containsExactly("bankbote.hibiscus is missing");

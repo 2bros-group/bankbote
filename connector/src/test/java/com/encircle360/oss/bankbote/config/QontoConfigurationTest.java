@@ -37,6 +37,7 @@ class QontoConfigurationTest {
 
   static final String A1 = "DE17123456780000000001";
   static final String A2 = "DE87123456780000000002";
+  static final String A3 = "DE60123456780000000003";
   static final String M1 = "AB2CDEFGH3JMN";
   private static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-11-27T09:00:00Z"), ZoneId.of("Europe/Berlin"));
@@ -97,8 +98,13 @@ class QontoConfigurationTest {
         qonto);
   }
 
+  /** Qonto alone with one account at the organization {@code company-a}. */
   private BankboteProperties properties(Qonto qonto) {
-    return properties(null, null, qonto, List.of(new Account(A1, "company-a")), null);
+    return properties(null, null, qonto, List.of(atQonto(A1, "company-a")), null);
+  }
+
+  private static Account atQonto(String iban, String organization) {
+    return Account.atQonto(iban, organization, "company-a");
   }
 
   private List<String> problems(BankboteProperties properties) {
@@ -117,22 +123,114 @@ class QontoConfigurationTest {
             TEN,
             TEN,
             "enforce");
-    List<Account> accounts =
+    List<Account> atQonto = List.of(atQonto(A1, "company-a"), atQonto(A2, "company-b"));
+    List<Account> all =
         List.of(
-            new Account(A1, "company-a"),
-            new Account(A2, "company-a"),
+            atQonto(A1, "company-a"),
+            atQonto(A2, "company-b"),
+            new Account(A3, "company-a"),
             new Account(null, M1, "EUR", "company-a"));
 
-    assertThat(problems(properties(qonto))).isEmpty();
-    assertThat(problems(properties(hibiscus(), null, qonto, accounts.subList(0, 2), null)))
+    assertThat(problems(properties(null, null, qonto, atQonto, null))).isEmpty();
+    assertThat(problems(properties(hibiscus(), null, qonto, all.subList(0, 3), null))).isEmpty();
+    assertThat(
+            problems(
+                properties(null, paypal, qonto, List.of(all.get(0), all.get(1), all.get(3)), null)))
         .isEmpty();
-    assertThat(problems(properties(null, paypal, qonto, accounts, null))).isEmpty();
-    assertThat(problems(properties(hibiscus(), paypal, qonto, accounts, null))).isEmpty();
+    assertThat(problems(properties(hibiscus(), paypal, qonto, all, null))).isEmpty();
   }
 
   @Test
-  void anAccountWithIbanNeedsHibiscusServerOrQontoAndTheStatementsNeedHibiscusServer()
-      throws IOException {
+  void anAccountWithIbanBelongsToTheOrganizationItNamesOrToHibiscusServer() {
+    Qonto qonto = qonto(organization("company-a"));
+
+    assertThat(
+            problems(
+                properties(
+                    null,
+                    null,
+                    qonto,
+                    List.of(atQonto(A1, "company-a"), new Account(A2, "company-a")),
+                    null)))
+        .containsExactly(
+            "bankbote.accounts[1] (DE87…0002) is an account with IBAN and without qonto, which"
+                + " needs bankbote.hibiscus");
+    assertThat(
+            problems(
+                properties(
+                    hibiscus(),
+                    null,
+                    qonto,
+                    List.of(atQonto(A1, "company-a"), atQonto(A2, "company-b")),
+                    null)))
+        .containsExactly(
+            "bankbote.accounts[1] (DE87…0002) names an organization that"
+                + " bankbote.qonto.organizations does not configure");
+    assertThat(
+            problems(properties(hibiscus(), null, null, List.of(atQonto(A1, "company-a")), null)))
+        .containsExactly(
+            "bankbote.accounts[0] (DE17…0001) names an organization that"
+                + " bankbote.qonto.organizations does not configure");
+  }
+
+  @Test
+  void refusesAnOrganizationWithoutAnAccountAndAnIbanMappedTwice() {
+    assertThat(
+            problems(
+                properties(
+                    hibiscus(),
+                    null,
+                    qonto(organization("company-a"), organization("company-b")),
+                    List.of(atQonto(A1, "company-a"), new Account(A2, "company-a")),
+                    null)))
+        .containsExactly(
+            "bankbote.qonto.organizations[1] (company-b) has no account in" + " bankbote.accounts");
+    assertThat(
+            problems(
+                properties(
+                    hibiscus(),
+                    null,
+                    qonto(organization("company-a"), organization("company-b")),
+                    List.of(
+                        atQonto(A1, "company-a"),
+                        atQonto(A1, "company-b"),
+                        new Account(A1, "company-a")),
+                    null)))
+        .containsExactly("bankbote.accounts: the account DE17…0001 is mapped 3 times");
+  }
+
+  @Test
+  void refusesQontoOnAPayPalAccountAndACurrencyOnAQontoAccount() {
+    PayPal paypal =
+        new PayPal(
+            URI.create("https://api-m.sandbox.paypal.com"),
+            null,
+            List.of(new Merchant(M1, file, file)),
+            TEN,
+            TEN,
+            TEN,
+            "enforce");
+
+    assertThat(
+            problems(
+                properties(
+                    null,
+                    paypal,
+                    qonto(organization("company-a")),
+                    List.of(
+                        atQonto(A1, "company-a"),
+                        new Account(null, M1, "EUR", "company-a", "company-a"),
+                        new Account(A2, null, "EUR", "company-a", "company-a"),
+                        new Account(A3, M1, "EUR", "company-a", "company-a")),
+                    null)))
+        .containsExactly(
+            "bankbote.accounts[1].qonto belongs to an account with IBAN only",
+            "bankbote.accounts[2].currency belongs to a PayPal account only",
+            "bankbote.accounts[3] has both iban and paypal; an account has exactly one");
+  }
+
+  @Test
+  void theStatementsNeedHibiscusServerAndNoSourceAtAllIsRefused() throws IOException {
     Path statements = Files.createDirectory(dir.resolve("statements"));
 
     assertThat(
@@ -141,7 +239,7 @@ class QontoConfigurationTest {
                     null,
                     null,
                     qonto(organization("company-a")),
-                    List.of(new Account(A1, "company-a")),
+                    List.of(atQonto(A1, "company-a")),
                     new Statements(
                         statements,
                         "Home/Kontoauszüge",
@@ -202,8 +300,18 @@ class QontoConfigurationTest {
   @Test
   void refusesQontoWithoutOrganizationsAndBrokenOrganizations() {
     assertThat(problems(properties(qonto())))
-        .containsExactly("bankbote.qonto.organizations is empty");
-    assertThat(problems(properties(new Qonto(QontoClient.PRODUCTION, null, null, TEN, TEN, null))))
+        .containsExactly(
+            "bankbote.qonto.organizations is empty",
+            "bankbote.accounts[0] (DE17…0001) names an organization that"
+                + " bankbote.qonto.organizations does not configure");
+    assertThat(
+            problems(
+                properties(
+                    hibiscus(),
+                    null,
+                    new Qonto(QontoClient.PRODUCTION, null, null, TEN, TEN, null),
+                    List.of(new Account(A1, "company-a")),
+                    null)))
         .containsExactly(
             "bankbote.qonto.organizations is empty",
             "bankbote.qonto.rate-limit-wait must not be negative");
@@ -238,7 +346,8 @@ class QontoConfigurationTest {
             "bankbote.qonto.organizations: the name company-a is used 2 times",
             "bankbote.qonto.connect-timeout must be positive",
             "bankbote.qonto.request-timeout must be positive",
-            "bankbote.qonto.rate-limit-wait must not be negative");
+            "bankbote.qonto.rate-limit-wait must not be negative",
+            "bankbote.qonto.organizations[5] (company-b) has no account in bankbote.accounts");
   }
 
   @Test
@@ -251,7 +360,8 @@ class QontoConfigurationTest {
             hibiscus(),
             null,
             qonto(organization("company-a"), organization("company-b")),
-            List.of(new Account(A1, "company-a"), new Account(A2, "company-a")),
+            List.of(
+                atQonto(A1, "company-a"), atQonto(A2, "company-b"), new Account(A3, "company-a")),
             null);
 
     try (RunCoordinator first = new BankboteConfiguration().runCoordinator(alone);
@@ -282,6 +392,7 @@ class QontoConfigurationTest {
                 "BANKBOTE_QONTO_ORGANIZATIONS_1_LOGIN_FILE", "/run/secrets/qonto-b/login",
                 "BANKBOTE_QONTO_ORGANIZATIONS_1_SECRET_KEY_FILE", "/run/secrets/qonto-b/secret-key",
                 "BANKBOTE_ACCOUNTS_0_IBAN", A1,
+                "BANKBOTE_ACCOUNTS_0_QONTO", "company-a",
                 "BANKBOTE_ACCOUNTS_0_TARGET", "company-a"));
     BankboteProperties none = bind(Map.of("BANKBOTE_LOOKBACK_DAYS", "7"));
 
@@ -302,6 +413,8 @@ class QontoConfigurationTest {
                 Duration.ofSeconds(10),
                 Duration.ofSeconds(60),
                 Duration.ofSeconds(60)));
+    assertThat(properties.accounts())
+        .containsExactly(new Account(A1, null, null, "company-a", "company-a"));
     assertThat(properties.hibiscus()).isNull();
     assertThat(properties.paypal()).isNull();
     assertThat(none.qonto()).isNull();

@@ -75,6 +75,7 @@ class BankboteQontoServiceTest {
   static final String T4 = "df346899-3595-421a-8b26-000000000004";
   static final String T5 = "df346899-3595-421a-8b26-000000000005";
   static final String T6 = "df346899-3595-421a-8b26-000000000006";
+  static final String T7 = "df346899-3595-421a-8b26-000000000007";
   static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
   static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
@@ -94,6 +95,7 @@ class BankboteQontoServiceTest {
           T4,
           T5,
           T6,
+          T7,
           A1,
           A2,
           A4,
@@ -164,8 +166,10 @@ class BankboteQontoServiceTest {
           () -> write(name + ".secret", "secret-" + name));
     }
     registry.add("bankbote.accounts[0].iban", () -> A1);
+    registry.add("bankbote.accounts[0].qonto", () -> "company-a");
     registry.add("bankbote.accounts[0].target", () -> "company-a");
     registry.add("bankbote.accounts[1].iban", () -> A2);
+    registry.add("bankbote.accounts[1].qonto", () -> "company-b");
     registry.add("bankbote.accounts[1].target", () -> "company-b");
   }
 
@@ -332,9 +336,10 @@ class BankboteQontoServiceTest {
 
   @Test
   @Order(5)
-  void anOrganizationThatRefusesItsKeyFailsTheAccountsWithIbanOfThatRunAndIsReadAgainAfterwards(
+  void anOrganizationThatRefusesItsKeyFailsOnlyItsOwnAccountAndIsReadAgainAfterwards(
       CapturedOutput output) throws Exception {
     qontoB.transaction(ACCOUNT_B, T6, at(1), 100, "credit");
+    qontoA.transaction(ACCOUNT_A, T7, at(1), 200, "credit");
     qontoB.answerOnce(
         Response.json(
             403,
@@ -354,10 +359,10 @@ class BankboteQontoServiceTest {
                 0,
                 "Qonto for organization company-b refused the request (HTTP 403)"));
     assertThat(refused.successful()).isFalse();
-    for (String masked : List.of("DE17…0001", "DE87…0002")) {
-      assertThat(account(refused, masked).error())
-          .isEqualTo("the source qonto-company-b could not be read in this run");
-    }
+    assertThat(account(refused, "DE87…0002").error())
+        .isEqualTo("the source qonto-company-b could not be read in this run");
+    assertThat(account(refused, "DE17…0001").error()).isNull();
+    assertThat(account(refused, "DE17…0001").delivered()).isEqualTo(1);
     assertThat(health.body())
         .contains("Qonto for organization company-b refused the request (HTTP 403)");
     assertThat(read.successful()).isTrue();

@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -90,7 +91,7 @@ class QontoSourceTest {
             Duration.ofSeconds(5),
             Duration.ofSeconds(5),
             Duration.ZERO);
-    return new QontoSource(client, BERLIN, clock);
+    return new QontoSource(client, BERLIN, clock, Set.of(Iban.parse(A1)));
   }
 
   private List<Request> searches() {
@@ -174,9 +175,10 @@ class QontoSourceTest {
   }
 
   @Test
-  void mayHoldEveryIbanAndNoAccountNumber() {
+  void mayHoldExactlyTheAccountsTheConfigurationGivesTheOrganization() {
     assertThat(source.mayHold(Iban.parse(A1))).isTrue();
-    assertThat(source.mayHold(Iban.parse(A2))).isTrue();
+    assertThat(source.mayHold(Iban.parse("de17 1234 5678 0000 0000 01"))).isTrue();
+    assertThat(source.mayHold(Iban.parse(A2))).isFalse();
     assertThat(source.mayHold(AccountNumber.parse("PAYPAL:AB2CDEFGH3JMN:EUR"))).isFalse();
   }
 
